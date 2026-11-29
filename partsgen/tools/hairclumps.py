@@ -34,6 +34,30 @@ CC = cfg.get('clumps', {})
 COL = [(230, 60, 60), (60, 160, 230), (240, 190, 40), (90, 200, 90), (200, 90, 220), (250, 130, 40), (60, 210, 200), (150, 110, 60), (120, 120, 240), (240, 110, 160)]
 
 
+def keep_regions(img, x0, y0, seeds, line_r=14):
+    """房の絵（RGBA の float）を、輪郭線（暗い線）で区切られた塗りの領域に分け、seeds（3 倍の絵の座標）を含む領域と、そのまわりの輪郭線だけを残す。
+    seeds が空なら、そのまま返す"""
+    if not seeds:
+        return img
+    a = img[..., 3] > 128
+    lum = img[..., :3] @ np.array([0.299, 0.587, 0.114], np.float32)
+    dark = (lum < np.percentile(lum[a], 6) + 30) & a
+    dark = cv2.dilate(dark.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+    n, lab = cv2.connectedComponents((a & ~dark).astype(np.uint8), connectivity=4)
+    sel = np.zeros(a.shape, bool)
+    for sx, sy in seeds:
+        px, py = int(round(sx - x0)), int(round(sy - y0))
+        if 0 <= py < lab.shape[0] and 0 <= px < lab.shape[1] and lab[py, px] > 0:
+            sel |= lab == lab[py, px]
+        else:
+            print('keep: 点 (%d, %d) は、塗りの領域の中にありません（線の上か、絵の外）' % (sx, sy))
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * line_r + 1, 2 * line_r + 1))
+    keep = sel | (dark & (cv2.dilate(sel.astype(np.uint8), k) > 0))
+    keep = cv2.GaussianBlur(keep.astype(np.float32), (0, 0), 0.8)
+    o = img.copy(); o[..., 3] *= keep
+    return o
+
+
 def load(e):
     return np.asarray(Image.open(os.path.join(out, e['file'])).convert('RGBA')).astype(np.float32)
 
@@ -336,6 +360,19 @@ def build(part):
         cut = f['top'] + float(cfg['parts'][part].get('top_cut', 0.4)) * f['bangs_len'] - base['y']
         yy = np.arange(bimg.shape[0], dtype=np.float32)[:, None]
         o = bimg.copy(); o[..., 3] *= np.clip((cut + 60 - yy) / 120, 0, 1)
+        rim_ = float(cfg['parts'][part].get('base_rim', 0))
+        if rim_ > 0:
+            # base_rim（書かなければ引かない）: 頭頂の下地の外のふち（生え際の、なだらかに消える所より上）に、髪の輪郭線を引く。
+            # 下地は、線を消したデザインなので、房が外形まで届いていない所で、下地が、線の無い帯になって見える（usagi: 髪留めの上）
+            am_ = (o[..., 3] > 128).astype(np.uint8)
+            d_ = cv2.distanceTransform(am_, cv2.DIST_L2, 5)
+            wt_ = np.clip(rim_ - d_ + 0.5, 0, 1) * (am_ > 0) * (yy < cut - 70)
+            # 線の色: 房の絵の、いちばん暗い所の色
+            fr_ = [load(c) for c in res]
+            px_ = np.concatenate([f_[..., :3][f_[..., 3] > 200] for f_ in fr_])
+            lm_ = px_ @ np.array([0.299, 0.587, 0.114], np.float32)
+            col_ = np.median(px_[lm_ <= np.percentile(lm_, 2)], axis=0)
+            o[..., :3] = o[..., :3] * (1 - wt_[..., None]) + col_ * wt_[..., None]
         h_ = int(min(bimg.shape[0], cut + 62))
         Image.fromarray(np.clip(o[:h_], 0, 255).astype(np.uint8)).save(os.path.join(out, 'clump_front_top.png'))
         man['clump_front_top'] = {'name': '前髪下地', 'file': 'clump_front_top.png', 'x': base['x'], 'y': base['y']}
@@ -400,9 +437,56 @@ def build(part):
                         top_ = bh_['y'] + np.argmax(ba_[:, bx_]) + mg_ - e_['y']
                         a_[int(max(0, top_)):, cx_, 3] = 0
                 img_ = Image.fromarray(a_.astype(np.uint8))
+        y_ = e_['y']
+        mg_ = im_.get('merge')
+        if mg_:
+            # merge（書かなければ使わない）: {"with": 房の名前, "keep": [[x, y], …], "keep_with": [[x, y], …]}。
+            # 持ってきた房と、今の房（with）を、1 枚の房に合成して、with と置き換える（2 枚に分けると、横を向く・揺れると、別々に動いて、継ぎ目が割れる）。
+            # keep・keep_with: 残す領域の中の点（3 倍の絵の座標。持ってきた房は、左右反転したあとの座標）。房の絵を、輪郭線で区切られた塗りの領域に分けて、
+            # 点を含む領域と、そのまわりの輪郭線だけを残す（切り口が、手描きの輪郭線になる）。重ね順: with が下、持ってきた房が上
+            tg_ = next(c for c in res if c['name'] == mg_['with'])
+            ta_ = np.asarray(Image.open(os.path.join(out, tg_['file'])).convert('RGBA')).astype(np.float32)
+            ia0_ = np.asarray(img_).astype(np.float32)
+            ia_ = keep_regions(ia0_, x_, y_, mg_.get('keep'))
+            ta_ = keep_regions(ta_, tg_['x'], tg_['y'], mg_.get('keep_with'))
+            for poly_ in mg_.get('cut_with') or []:
+                # cut_with: 今の房（with）から消す多角形（3 倍の絵の座標。書かなければ消さない）。残した領域の、とがった切れ端（ツノ）を消して、fill で埋める
+                cm_ = np.zeros(ta_.shape[:2], np.uint8)
+                cv2.fillPoly(cm_, [np.round(np.array(poly_, np.float32) - [tg_['x'], tg_['y']]).astype(np.int32)], 255, lineType=cv2.LINE_AA)
+                ta_[..., 3] *= 1 - cm_.astype(np.float32) / 255
+            if mg_.get('fill'):
+                # fill: [[[x, y], …], …]（多角形。3 倍の絵の座標。書かなければ埋めない）。keep で残さなかった所のうち、多角形の中で、
+                # 残した領域のどれにも覆われない所（合成すると穴になる所）だけ、持ってきた房のもとの絵で埋める（手描きの影が、そのまま戻る）
+                ta1_ = ta_
+                pm_ = np.zeros(ia0_.shape[:2], np.uint8)
+                for poly_ in mg_['fill']:
+                    cv2.fillPoly(pm_, [np.round(np.array(poly_, np.float32) - [x_, y_]).astype(np.int32)], 255)
+                cov_ = ia_[..., 3].copy()
+                ty_, tx_ = tg_['y'] - y_, tg_['x'] - x_
+                ys_, xs_ = slice(max(0, ty_), min(cov_.shape[0], ty_ + ta1_.shape[0])), slice(max(0, tx_), min(cov_.shape[1], tx_ + ta1_.shape[1]))
+                cov_[ys_, xs_] = np.maximum(cov_[ys_, xs_], ta1_[ys_.start - ty_:ys_.stop - ty_, xs_.start - tx_:xs_.stop - tx_, 3])
+                add_ = (pm_ > 0) & (cov_ < 250)
+                fa_ = ia0_[..., 3] * add_
+                a1_ = ia_[..., 3:4] / 255; a2_ = fa_[..., None] / 255
+                al_ = a1_ + a2_ * (1 - a1_)
+                ia_[..., :3] = (ia_[..., :3] * a1_ + ia0_[..., :3] * a2_ * (1 - a1_)) / np.maximum(al_, 1e-4)
+                ia_[..., 3:4] = al_ * 255
+            X0_, Y0_ = min(x_, tg_['x']), min(y_, tg_['y'])
+            X1_, Y1_ = max(x_ + ia_.shape[1], tg_['x'] + ta_.shape[1]), max(y_ + ia_.shape[0], tg_['y'] + ta_.shape[0])
+            cv__ = np.zeros((Y1_ - Y0_, X1_ - X0_, 4), np.float32)
+            for im2_, xx_, yy2_ in ((ta_, tg_['x'], tg_['y']), (ia_, x_, y_)):
+                sl_ = cv__[yy2_ - Y0_:yy2_ - Y0_ + im2_.shape[0], xx_ - X0_:xx_ - X0_ + im2_.shape[1]]
+                a2_ = im2_[..., 3:4] / 255
+                rgb_ = im2_[..., :3] * a2_ + sl_[..., :3] * sl_[..., 3:4] / 255 * (1 - a2_)
+                al_ = a2_ + sl_[..., 3:4] / 255 * (1 - a2_)
+                sl_[..., :3] = rgb_ / np.maximum(al_, 1e-4); sl_[..., 3:4] = al_ * 255
+            img_ = Image.fromarray(np.clip(cv__, 0, 255).astype(np.uint8))
+            x_, y_ = X0_, Y0_
+            res.remove(tg_)
+            print('merge %s + %s -> 1 枚' % (im_.get('name'), tg_['name']))
         fn_ = 'clump_%s_imp%02d.png' % (part, k_)
         img_.save(os.path.join(out, fn_))
-        ent_ = {'name': im_.get('name', '%s取%02d' % ('前' if part == 'front' else '後', k_)), 'file': fn_, 'x': x_, 'y': e_['y'], 'g': e_.get('g', part),
+        ent_ = {'name': im_.get('name', '%s取%02d' % ('前' if part == 'front' else '後', k_)), 'file': fn_, 'x': x_, 'y': y_, 'g': e_.get('g', part),
                 'root': root_, 'tip': tip_, 'members': []}
         names_ = [c['name'] for c in res]
         res.insert(names_.index(im_['under']) if im_.get('under') in names_ else len(res), ent_)
