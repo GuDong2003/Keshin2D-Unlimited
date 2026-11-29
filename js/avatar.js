@@ -202,6 +202,7 @@ if (model.keyEye || model.keyMouth) {
   });
   EXPR['てへ'] = { diffs: ['赤面'], eyeMulR: 0, eyeSmile: 1, browAngle: -0.3, mouth: { smug: 1 } };
   if (model.expr) Object.assign(EXPR, model.expr);   // キャラごとの足し・上書き（char.json の expr）
+  if (Array.isArray(model.exprHide)) for (const n of model.exprHide) if (n !== '通常') delete EXPR[n];   // キャラに合わない表情を、一覧から外す（char.json の exprHide）
 }
 const LAYERS = model.layers;
 const byName = {};
@@ -1279,6 +1280,11 @@ function eyePart(L, key) {
     // 瞳の中心まわりに伸び縮みさせる。全体を少し（ふちごと）、まん中ほど大きく（レンズ。ふちは動かさず、中の模様と光だけがふくらむ）
     p.cell = 8;
     const isHl = /^ハイライト/.test(n);
+    // model.hlFollow（瞳の光を、瞳の絵から別のレイヤーに取り出したモデル。build2.py の iris_hl_split）: 光の上の端が、
+    // 今の上まぶたの線（白目の上のふち e.Ut）より上に来たら、そのぶん光を下へ押し下げる。にこ（笑って細めた目）・ウインクで、
+    // 光がまぶたに隠れて目が怖く見えないように。書かなければ 0 = 前と同じ
+    const hf = isHl && typeof model.hlFollow === 'number' ? model.hlFollow : 0;
+    const hTop = L.y, hX = L.x + L.w / 2;
     p.deform = (x, y, out) => {
       const j = e.jig, k = isHl ? 1.4 : 1;   // ハイライトは少し大きくゆれる
       const dx = x - e.cx, dy = y - e.cy;
@@ -1289,7 +1295,13 @@ function eyePart(L, key) {
       const sy = 1 + P * j.py * (0.15 + Lm * 0.28) - eyeTune.shimmer * USER.puru * 4 * m * j.sh * 0.45;
       const ik = 1 + 0.2 * (F.irisSize || 0);   // 表情の「瞳の大きさ」（見開きで小さく）
       const px = e.cx + dx * sx * ik + j.jx * k, py = e.cy + dy * sy * ik + j.jy * k;
-      e.group.apply(px + e.gx * 20 * hl, py + e.gy * 13 * hl + (1 - Math.min(e.open, 1)) * 10, out);
+      let push = 0;
+      if (hf > 0) {
+        const d0 = j.jy * k + e.gy * 13 * hl + (1 - Math.min(e.open, 1)) * 10;   // 光の上の端の、今のずれ（瞳と一緒に動く分）
+        const i = clamp(Math.round(hX - e.xa), 0, e.n - 1);
+        push = hf * Math.max(0, e.Ut[i] + 3 - (hTop + d0));
+      }
+      e.group.apply(px + e.gx * 20 * hl, py + e.gy * 13 * hl + (1 - Math.min(e.open, 1)) * 10 + push, out);
     };
     if (n.startsWith('瞳孔')) p.alpha = () => 1 - Math.max(diffW['ハート'] || 0, diffW['しいたけ'] || 0, diffW['ぐるぐる'] || 0);
   } else if (n.startsWith('目コマ')) {
@@ -2641,7 +2653,7 @@ function actFire(c) {
     if (c.blink !== 0 && Math.hypot(act.L[0] - oL[0], act.L[1] - oL[1]) > 0.45 && !blink.steps) blink.next = nowT + 20;
   }
   if (c.blink === 1 && !blink.steps) blink.next = nowT;
-  if (c.expr) setExpr(c.expr);
+  if (c.expr) setExpr(EXPR[c.expr] ? c.expr : '通常');   // キャラで外した表情（exprHide）は、ふだんの顔で代える
   for (const k of ['tilt', 'lean', 'smile', 'eye', 'wink', 'sink']) if (k in c) act[k] = c[k];
   act.eyeRate = c.eyeRate || 9;
   if (c.line) { act.line = c.line; act.lineT0 = tc; status(c.say); }

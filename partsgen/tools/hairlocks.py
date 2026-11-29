@@ -20,7 +20,10 @@
   "parts": {
     "front": {"design": デザインの絵, "box": [x0,y0,x1,y1]（デザインの絵が、3 倍の絵のどの範囲か）, "srcs": [描かせた絵...],
               "whorl": [x,y]（つむじ。デザインの絵の座標。省略で、外形のてっぺん）, "base": true,
-              "lock_scale": false（房ごとの位置合わせで、倍率を変えず、ずれだけを直す。省略で、倍率も探す）},
+              "lock_scale": false（房ごとの位置合わせで、倍率を変えず、ずれだけを直す。省略で、倍率も探す）,
+              "erase": [{"poly": [[x,y], ...], "lock": "前束03"}, ...]（消す範囲。3 倍の絵の座標の多角形。lock に書いた名前の房の絵と、
+                       下地から、この中を透明にする。lock を省くと、全部の房から消す。デザインのとおりに描かれたが、動かすと浮いて見える
+                       小さな切れ端を消す。省略で、何も消さない）},
     "back":  {"design": ..., "box": ..., "srcs": [...], "cap": 後頭部の絵}
   },
   "bangs_tip_y": 前髪と横髪を分ける高さ（3 倍の絵の y。毛先がこれより上なら前髪）,
@@ -434,9 +437,18 @@ def main():
 
     man = {}
     f = ImageFont.truetype('arialbd.ttf', 18)
+
+    def erase_mask(polys, ox, oy, w, h):
+        # char.json の hair.<部分>.erase（3 倍の絵の座標の多角形）を、(ox, oy) から始まる w×h の絵の座標の、消す割合（0〜1）にする
+        m_ = np.zeros((h, w), np.uint8)
+        for poly in polys:
+            cv2.fillPoly(m_, [np.round(np.array(poly, np.float32) - [ox, oy]).astype(np.int32)], 255, lineType=cv2.LINE_AA)
+        return m_.astype(np.float32) / 255
+
     for part, items in allimg.items():
         R = result[part]; box = R['box']
         bw, bh = box[2] - box[0], box[3] - box[1]
+        ERASE = cfg['parts'][part].get('erase') or []
         asm = np.zeros((bh, bw, 4), np.float32)
         ents = []
         zi = 0
@@ -445,6 +457,23 @@ def main():
                 name, fn = '後頭部', '%s_cap.png' % part
             else:
                 name, fn = ('前束%02d' if part == 'front' else '後束%02d') % zi, '%s_%02d.png' % (part, zi); zi += 1
+                er_ = [e_['poly'] for e_ in ERASE if e_.get('lock', name) == name]
+                if er_:
+                    h_, w_ = it['img'].shape[:2]
+                    a0_ = it['img'][..., 3].copy()
+                    em_ = erase_mask(er_, it['x'], it['y'], w_, h_)
+                    it['img'][..., 3] *= 1 - em_
+                    lw_ = max([float(e_.get('line', 0)) for e_ in ERASE if e_.get('lock', name) == name] + [0])
+                    if lw_ > 0:
+                        # 切り口に、輪郭線を引く（erase の "line": 太さ。書かなければ引かない）。房の途中を消すと、残った所が、線の無い切り口になる
+                        cut_ = ((em_ > 0.5) & (a0_ > 128)).astype(np.uint8)
+                        if cut_.any():
+                            d_ = cv2.distanceTransform(1 - cut_, cv2.DIST_L2, 5)
+                            wt_ = np.clip((lw_ - d_) / 1.5 + 0.5, 0, 1) * (it['img'][..., 3] > 0)
+                            op_ = a0_ > 200
+                            lum_ = it['img'][..., :3] @ np.array([0.299, 0.587, 0.114], np.float32)
+                            col_ = np.median(it['img'][..., :3][op_ & (lum_ <= np.percentile(lum_[op_], 3))], axis=0)   # 房の輪郭線の色
+                            it['img'][..., :3] = it['img'][..., :3] * (1 - wt_[..., None]) + col_ * wt_[..., None]
             Image.fromarray(np.clip(it['img'], 0, 255).astype(np.uint8)).save(os.path.join(out, fn))
             e = {'name': name, 'file': fn, 'x': it['x'], 'y': it['y']}
             if not it['cap']:
@@ -517,6 +546,8 @@ def main():
                 Du[..., :3] = rgb8
             dk = float(cfg['parts'][part].get('under_dark', 0.93))
             Du[..., :3] *= dk
+            if ERASE:
+                Du[..., 3] *= 1 - erase_mask([e_['poly'] for e_ in ERASE], box[0], box[1], bw, bh)
             Du[..., 3] = np.where(Du[..., 3] > 128, 255, Du[..., 3])
             ys, xs = np.where(Du[..., 3] > 2)
             x0, y0, x1, y1 = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
@@ -540,6 +571,50 @@ def main():
             top = min([e['y'] for e in ents if e['name'] == '後頭部'] + [box[1] + dy_.min()])
             man['field_back'] = {'top': float(top + 0.30 * (box[1] + dy_.max() - top)), 'len': float(0.70 * (box[1] + dy_.max() - top))}
         man[part] = [e for e in ents if e['name'] != '後頭部']
+        cv_ = cfg['parts'][part].get('covers') or []
+        if part == 'back' and cv_:
+            # 後ろ髪のふた（char.json の hair.back.covers。書かなければ作らない）: デザインの絵を、線も入ったまま、poly の範囲だけ切り取って、
+            # over に書いた房のすぐ上に入れる（頭に付けたまま）。下の房の上の端（丸い頭）が、上の房のすき間に、ちぎれたように顔を出すとき、
+            # デザインのとおりの、ひと続きの毛束に見せる。上の房（はねた房・前の髪）は、ふたより上のまま
+            Dv = cv2.resize(R['design'], (bw, bh), interpolation=cv2.INTER_LINEAR).astype(np.float32)
+            if cfg.get('tone_ref'):
+                Dv = tone_apply(Dv, *tone_of.get(part, (src_t, dst_t)))
+            man['back_covers'] = []
+            for ci_, c_ in enumerate(cv_):
+                mk_ = np.zeros((bh, bw), np.uint8)
+                cv2.fillPoly(mk_, [np.round(np.array(c_['poly'], np.float32) - [box[0], box[1]]).astype(np.int32)], 255, lineType=cv2.LINE_AA)
+                mf_ = mk_.astype(np.float32) / 255
+                fe_ = float(c_.get('feather', 10))
+                if fe_ > 0:
+                    mf_ = cv2.GaussianBlur(mf_, (0, 0), fe_)
+                o_ = Dv.copy(); o_[..., 3] *= mf_
+                ys, xs = np.where(o_[..., 3] > 2)
+                if not len(xs):
+                    continue
+                x0, y0, x1, y1 = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+                fn_ = 'back_cover_%02d.png' % ci_
+                Image.fromarray(np.clip(o_[y0:y1, x0:x1], 0, 255).astype(np.uint8)).save(os.path.join(out, fn_))
+                man['back_covers'].append({'name': '後ろ髪ふた%d' % (ci_ + 1), 'file': fn_, 'x': int(box[0] + x0), 'y': int(box[1] + y0), 'over': c_.get('over')})
+        tc_ = cfg['parts'][part].get('top_cover')
+        if part == 'front' and tc_:
+            # 頭頂のふた（char.json の hair.front.top_cover。書かなければ作らない）: デザインの絵を、線も入ったまま、poly の範囲だけ切り取って、
+            # 前の髪の房の上にかぶせる（頭に付けたまま動かす）。房の根元が、細くとがって頭の上に集まって描かれたとき、
+            # 基準画像の「丸い頭頂と分け目」に見せる。ふちは feather（画素）でぼかして、房の絵になじませる
+            Dc = cv2.resize(R['design'], (bw, bh), interpolation=cv2.INTER_LINEAR).astype(np.float32)
+            if cfg.get('tone_ref'):
+                Dc = tone_apply(Dc, *tone_of.get(part, (src_t, dst_t)))
+            mk_ = np.zeros((bh, bw), np.uint8)
+            cv2.fillPoly(mk_, [np.round(np.array(tc_['poly'], np.float32) - [box[0], box[1]]).astype(np.int32)], 255, lineType=cv2.LINE_AA)
+            fe_ = float(tc_.get('feather', 10))
+            mf_ = mk_.astype(np.float32) / 255
+            if fe_ > 0:
+                mf_ = cv2.GaussianBlur(mf_, (0, 0), fe_)
+            Dc[..., 3] *= mf_
+            ys, xs = np.where(Dc[..., 3] > 2)
+            if len(xs):
+                x0, y0, x1, y1 = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+                Image.fromarray(np.clip(Dc[y0:y1, x0:x1], 0, 255).astype(np.uint8)).save(os.path.join(out, 'front_cover.png'))
+                man['front_cover'] = {'name': '前髪ふた', 'file': 'front_cover.png', 'x': int(box[0] + x0), 'y': int(box[1] + y0)}
         if any(e['name'] == '後頭部' for e in ents):
             man[part + '_cap'] = [e for e in ents if e['name'] == '後頭部'][0]
         Image.fromarray(asm.astype(np.uint8)).save(os.path.join(out, '_asm_%s.png' % part))

@@ -192,8 +192,12 @@ if os.environ.get("IRIS_BASE"):
         else:                                         # 記録が無いとき: 切り抜いた瞳の幅と、いちばん幅の広い行
             tx0, tx1, ty0, ty1 = _bbox(L["21_iris_" + s_][1] > 0.5)
             circ_[s_] = ((tx0 + tx1) / 2.0, ty0 + int(np.argmax((L["21_iris_" + s_][1][ty0:ty1] > 0.5).sum(1))), (tx1 - tx0) / 2.0)
-    sc_ = 2 * float(np.mean([circ_[s_][2] for s_ in "LR"])) * CHAR.get("iris_scale", 1.0) / float(v_.shape[1])
-    nw_, nh_ = int(round(v_.shape[1] * sc_)), int(round(v_.shape[0] * sc_))
+    # char.json の iris_scale: 数 1 つなら、縦横とも同じ倍率（前と同じ）。[横, 縦] なら、横と縦を別々の倍率にする
+    # （清書した瞳が丸く、基準画像の瞳が縦長の楕円で、上がまつげ・下が下まぶたに隠れる絵柄。usagi）
+    isc_ = CHAR.get("iris_scale", 1.0)
+    isx_, isy_ = (float(isc_[0]), float(isc_[1])) if isinstance(isc_, (list, tuple)) else (1.0, 1.0)
+    sc_ = 2 * float(np.mean([circ_[s_][2] for s_ in "LR"])) * (1.0 if isinstance(isc_, (list, tuple)) else isc_) / float(v_.shape[1])
+    nw_, nh_ = int(round(v_.shape[1] * sc_ * isx_)), int(round(v_.shape[0] * sc_ * isy_))
     for s_ in "LR":
         cyi = circ_[s_][1]
         if CLEAN_EYES:
@@ -210,6 +214,26 @@ if os.environ.get("IRIS_BASE"):
         pm_ = pmv[:, ::-1] if (s_ == "R" and CHAR.get("iris_mirror")) else pmv
         L["21_iris_" + s_] = _place(pm_, nw_, nh_, int(round(circ_[s_][0] - nw_ / 2.0)), int(round(cyi - nh_ / 2.0)))
     print("iris scale %.3f size %dx%d centers" % (sc_, nw_, nh_), [tuple(round(float(t), 1) for t in circ_[s_]) for s_ in "LR"])
+    if CHAR.get("iris_hl_split"):
+        # char.json の iris_hl_split: true で、瞳の光（白に近い、色味の少ない所）を、瞳の絵から取り出して「ハイライト1」のレイヤーにする
+        # （書かなければ、光は瞳の絵の中のまま = 前と同じ）。エンジンは、model.json の hlFollow で、光を、下りてきた上まぶたの下へ押し下げる。
+        # 光が瞳の上の端に描かれた絵柄では、にこ（笑って細めた目）・ウインクで、光がまぶたに隠れて、目が怖く見えた（usagi）
+        hs_ = CHAR["iris_hl_split"] if isinstance(CHAR["iris_hl_split"], dict) else {}
+        lum_min_, sat_max_ = float(hs_.get("lum", 225)), float(hs_.get("sat", 0.2))
+        for s_ in "LR":
+            irgb_, ia_ = L["21_iris_" + s_]
+            mx_, mn_ = irgb_.max(2), irgb_.min(2)
+            lum_ = irgb_ @ np.array([0.299, 0.587, 0.114], np.float32)
+            hm_ = ((lum_ > lum_min_) & ((mx_ - mn_) / np.maximum(mx_, 1) < sat_max_) & (ia_ > 0.5)).astype(np.uint8)
+            iy_ = np.where((ia_ > 0.5).any(1))[0]
+            hm_[int((iy_.min() + iy_.max()) / 2):] = 0          # 瞳の上半分の光だけ（下の照り返しは、瞳の絵に残す）
+            hm_ = cv2.morphologyEx(hm_, cv2.MORPH_OPEN, ell(3))
+            ha_ = np.clip(cv2.GaussianBlur(cv2.dilate(hm_, ell(3)).astype(np.float32), (0, 0), 1.0), 0, 1) * ia_
+            # 光を抜いた所は、まわりの瞳の色で埋める（光が下へずれたとき、瞳に白い穴が残らないように）
+            fill_ = cv2.inpaint(np.clip(irgb_, 0, 255).astype(np.uint8), cv2.dilate(hm_, ell(7)), 6, cv2.INPAINT_TELEA).astype(np.float32)
+            L["hl_" + s_] = (irgb_.copy(), ha_)
+            L["21_iris_" + s_] = (fill_, ia_)
+            print("iris highlight %s: %d px" % (s_, int(hm_.sum())))
 
 # ---------- 片目の拡大の上に描かせた絵（閉じた目・笑って閉じた目・片目の涙）を、左右の目の位置へ置く
 # 見本（_eyec_ref.png）は、画面左の目のまわりを横 3:縦 2 で切り出したもの。描かせた絵は、それと同じキャンバス・同じ位置に描いてある。
@@ -954,7 +978,7 @@ for tom, mine in (("R", "L"), ("L", "R")):       # エンジンの R = 画面左
     spec += [
         ("白目" + tom, p, L["20_eye_white_" + mine], False),
         ("瞳ベース" + tom, p, L["21_iris_" + mine], False),
-        ("ハイライト1" + tom, p, None, False),
+        ("ハイライト1" + tom, p, L.get("hl_" + mine), False),
         ("下まつげ" + tom, p, L["23_lash_lower_" + mine], bool(KEY_EYE_IMG)),
         ("二重" + tom, p, L["24_eyelid_crease_" + mine], bool(KEY_EYE_IMG)),
         ("アイライン線" + tom, p, L["22_lash_upper_" + mine], bool(KEY_EYE_IMG)),
@@ -1025,6 +1049,8 @@ for nm in ("21_iris_L", "21_iris_R"):
         cv2.line(lines, (int(x0_ + 0.012 * Hf), int(ccy - 0.022 * Hf)), (int(x0_ - 0.012 * Hf), int(ccy + 0.022 * Hf)), 255, max(2, int(0.0045 * Hf)), cv2.LINE_AA)
 blush_rgb = np.empty((Hh, Ww, 3), np.float32); blush_rgb[:] = (170, 150, 255)
 la = lines.astype(np.float32) / 255
+if CHAR.get("blush_lines") is False:
+    la = np.zeros_like(la)          # char.json の blush_lines: false で、赤面（ほほの赤み）の斜めの短い線を描かない（書かなければ、線あり = 前と同じ）
 blush_rgb = blush_rgb * (1 - la[..., None]) + np.array([140, 105, 240], np.float32) * la[..., None]
 spec.append(("赤面", "表情差分", (blush_rgb, np.clip(blush * 0.85 + la * 0.6, 0, 1)), True, {"opacity": 0.7, "blend": "multiply"}))
 headm = soft(L["10_head"][1] > 0.3, 2.0)
@@ -1284,6 +1310,16 @@ if os.environ.get("HAIR_LOCKS") and os.path.isfile(os.environ["HAIR_LOCKS"]):
             man_["front_base"] = man_["clump_front_top"]          # 頭頂の下地（房の根元の下。頭に付けたまま）
         if man_.get("clump_back_under"):
             man_["back_under"] = man_["clump_back_under"]         # 後ろ髪の下地（内側の髪。房と同じように曲げる）
+        # 外す房（char.json の hair_drop: ["後房04", …]。書かなければ全部入れる）: 別の房と同じ形の毛束が重なって、二重に見えるとき
+        drop_ = set((CHAR.get("hair_drop") or []))
+        if drop_:
+            for k_ in ("front", "back"):
+                left_ = [e_ for e_ in man_[k_] if e_["name"] not in drop_]
+                for e_ in man_[k_]:
+                    if e_["name"] in drop_:
+                        print("hair: %s を外しました（hair_drop）" % e_["name"])
+                man_[k_] = left_
+            man_["back_covers"] = [c_ for c_ in man_.get("back_covers") or [] if c_.get("over") not in drop_]
     if man_.get("back"):
         new_ = []
         if man_.get("back_under"):
@@ -1291,6 +1327,12 @@ if os.environ.get("HAIR_LOCKS") and os.path.isfile(os.environ["HAIR_LOCKS"]):
         if man_.get("back_cap"):
             new_.append(("後頭部", "後ろ髪", sp_(man_["back_cap"]), False))
         new_ += [(e_["name"], "後ろ髪", sp_(e_), False) for e_ in man_["back"]]
+        for c_ in man_.get("back_covers") or []:                 # 後ろ髪のふた（hair.back.covers）: over に書いた房のすぐ上へ
+            nm_ = [n_ for n_, *_ in new_]
+            j_ = nm_.index(c_["over"]) + 1 if c_.get("over") in nm_ else len(new_)
+            new_.insert(j_, (c_["name"], "後ろ髪", sp_(c_), False))
+            if c_.get("over") not in nm_:
+                print("hair: %s の over（%s）は、後ろ髪にありません。後ろ髪のいちばん上に入れました" % (c_["name"], c_.get("over")))
         i_ = names_.index("後ろ髪2")
         spec[i_:i_ + 1] = new_
     if man_.get("front"):
@@ -1301,7 +1343,9 @@ if os.environ.get("HAIR_LOCKS") and os.path.isfile(os.environ["HAIR_LOCKS"]):
         if man_.get("front_base"):
             new_.append((man_["front_base"]["name"], "頭/前髪", sp_(man_["front_base"]), False))
         new_ += [(e_["name"], "頭/前髪", f_, False) for e_, f_ in zip(man_["front"], fr_)]
-        spec[i_:i_ + 4] = new_                                   # 前髪2・前髪6・前髪7・前髪1 を置き換える
+        if man_.get("front_cover"):
+            new_.append((man_["front_cover"]["name"], "頭/前髪", sp_(man_["front_cover"]), False))   # 頭頂のふた（hair.front.top_cover）: 前の髪の房の全部より上
+        spec[i_:i_ + 4] = new_                                  # 前髪2・前髪6・前髪7・前髪1 を置き換える
         # 前髪の影は、前髪の毛束（毛先が目より上の束）を全部重ねた形から作り直す
         ba_ = np.zeros((Hh, Ww), np.float32)
         for e_, f_ in zip(man_["front"], fr_):
@@ -1671,6 +1715,10 @@ elif LOCK_META:
     MODEL["hairBases"] = HAIR_BASES                 # 下地のレイヤー（流れだけで動かす）
 if LOCK_META and CLUMP_:
     CHAR["hair_rigid"] = list(CHAR.get("hair_rigid", [])) + ["前髪下地"]
+if LOCK_META and man_.get("front_cover"):
+    CHAR["hair_rigid"] = list(CHAR.get("hair_rigid", [])) + [man_["front_cover"]["name"]]   # 頭頂のふたは、頭に付けたまま
+if LOCK_META and man_.get("back_covers"):
+    CHAR["hair_rigid"] = list(CHAR.get("hair_rigid", [])) + [c_["name"] for c_ in man_["back_covers"]]   # 後ろ髪のふたも、頭に付けたまま
 if CHAR.get("hair_rigid"):
     MODEL["hairRigid"] = CHAR["hair_rigid"]        # 頭に付けたまま動かす髪のレイヤー名（編み込み・お団子など。揺らすと、ぶらぶらして見える）
 if CHAR.get("hat"):
@@ -1731,9 +1779,11 @@ if KEY_MOUTH and KEY_MOUTH_IMG:
 # eyeLineClip: true で、下まつげ・目尻の線・二重の線を、顔の輪郭の内側だけに描く（奥の目が輪郭をまたぐキャラ。書かなければ前と同じ）
 # diffAttach: {"涙": "eye", "汗": "eye"} のように、表情の差分を、目と同じ動きにする（目のすぐ下に描いた涙・汗の粒。書かなければ、肌の面）
 # hairWrap: 後ろの房を、形を保ったまま、頭のまわりを回る塊として動かす強さ（0〜1。エンジンの HAIR_WRAP。頭の横に大きく張り出した房があるキャラ）
-for k_ in ("browAmp", "browTint", "lashOver", "lidShadow", "expr", "pinAttach", "mouthKeySharp", "keyMouthShapes", "noseAxis", "hairWrap", "diffAttach", "eyeLineClip", "hatDome"):
+for k_ in ("browAmp", "browTint", "lashOver", "lidShadow", "expr", "exprHide", "pinAttach", "mouthKeySharp", "keyMouthShapes", "noseAxis", "hairWrap", "diffAttach", "eyeLineClip", "hatDome"):
     if CHAR.get(k_) is not None:
         MODEL[k_] = CHAR[k_]                        # 眉の動きの大きさ、キャラごとの表情の足し・上書き。pinAttach: 髪飾りの動き（"skin" = 頭の面に沿う）
+if CHAR.get("iris_hl_split"):
+    MODEL["hlFollow"] = float(CHAR.get("hl_follow", 1.0))   # 瞳の光を、下りてきた上まぶたの下へ押し下げる強さ（エンジン。0〜1）
 if EYE_MARKS is not None and "目の下の印" in LAYER_NAMES_:
     MODEL["eyeAttach"] = ["目の下の印"]             # エンジンが、このレイヤーを、目と同じ動きにする（顔の輪郭の内側だけに描く）
 json.dump(MODEL,

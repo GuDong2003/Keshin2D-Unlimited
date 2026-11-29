@@ -66,6 +66,9 @@
   --static-min <面積>（eye だけ。--dark-static と一緒に。書かなければ 0 = 前と同じ）: 見本の中の「白目から離れた、濃い塊」のうち、この画素数より小さい物は、
          動かない線にしない。目尻のはねのそばの短い毛・下まつげの点が、白目から離れた小さな塊になり、広げて、シートの帯から四角く抜かれる
          （はねの付け根に、四角い欠けができる）。眉のふち・耳の線・鼻の影（動かない線にしたい物）は、ずっと大きい
+  --mouth-join <画素>（mouth だけ。書かなければ 0 = 前と同じ）: 口は、色のある塊のうち、いちばん大きい 1 つを使う。閉じた口の線が、まん中で切れている絵柄
+         （左右 2 本の線。usagi）では、片側の線しか取れない（確認の絵 _mouth_check で、閉じた口が半分だけになる）。いちばん大きい塊と、横にこの画素以内で並び、
+         高さが重なる塊も、同じ口に入れ、切れ目の列は、両側の線の高さをまっすぐつなぐ。切れ目の幅より大きく、口から離れた唇のつや・鼻の影までは届かない値にする（例 40）
 """
 import sys, os, json
 import numpy as np, cv2
@@ -85,6 +88,7 @@ RED_MARGIN = 28            # 赤茶の線と見なす、肌より暗い幅（--r
 STATIC_MIN = 0             # 白目から離れた濃い塊のうち、これより小さい物は、動かない線にしない（--static-min。0 なら前と同じ）
 SOFT_LINES = False         # 下まつげ・目尻の絵を、肌より暗いぶんだけ不透明にした、なめらかな絵にする（--soft-lines。False なら前と同じ）
 LASH_RB = 30               # 濃いまつげと見なす、赤みの幅（R − B が、これ未満。--lash-rb。30 なら前と同じ）
+MOUTH_JOIN = 0             # 口の、いちばん大きい塊と、横にこの画素以内で並ぶ塊も、同じ口に入れる（--mouth-join。0 なら前と同じ）
 LASH_LUM = 84              # 濃いまつげと見なす、明るさの上限（--lash-lum。84 なら前と同じ）
 
 
@@ -668,10 +672,29 @@ def do_mouth(work, sheet, grid, names, refjson, nohair):
         n, lab, st, cen = cv2.connectedComponentsWithStats(m.astype(np.uint8), connectivity=8)
         big = 1 + int(np.argmax(st[1:, 4]))
         m = lab == big
+        if MOUTH_JOIN:
+            # 閉じた口の線が、まん中で切れている絵柄（左右 2 本の線）は、いちばん大きい塊だけだと、片側の線しか取れない（--mouth-join）。
+            # いちばん大きい塊と、横に MOUTH_JOIN 画素以内で並び、高さが重なる塊も、同じ口に入れる
+            bx0, by0, bw, bh = st[big][:4]
+            for k in range(1, n):
+                if k == big or st[k][4] < 60:
+                    continue
+                x, y, w, h = st[k][:4]
+                gap = max(bx0 - (x + w), x - (bx0 + bw), 0)
+                if gap <= MOUTH_JOIN and y < by0 + bh + MOUTH_JOIN and y + h > by0 - MOUTH_JOIN:
+                    m = m | (lab == k)
         xsm = np.where(m.any(0))[0]
         xa, xb = int(xsm.min()), int(xsm.max())
-        U = np.array([np.where(m[:, x])[0].min() for x in range(xa, xb + 1)], np.float32)
-        Lo = np.array([np.where(m[:, x])[0].max() + 1 for x in range(xa, xb + 1)], np.float32)
+        if MOUTH_JOIN:
+            # 切れ目の列（線の無い列）は、両側の線の高さを、まっすぐつなぐ
+            cols = np.arange(xa, xb + 1); has = m[:, xa:xb + 1].any(0)
+            U0 = np.array([np.where(m[:, x])[0].min() if h_ else np.nan for x, h_ in zip(cols, has)], np.float32)
+            L0 = np.array([np.where(m[:, x])[0].max() + 1 if h_ else np.nan for x, h_ in zip(cols, has)], np.float32)
+            U = np.interp(cols, cols[has], U0[has]).astype(np.float32)
+            Lo = np.interp(cols, cols[has], L0[has]).astype(np.float32)
+        else:
+            U = np.array([np.where(m[:, x])[0].min() for x in range(xa, xb + 1)], np.float32)
+            Lo = np.array([np.where(m[:, x])[0].max() + 1 for x in range(xa, xb + 1)], np.float32)
         U, Lo = smooth1(med1(U, 3), 1.2), smooth1(med1(Lo, 3), 1.2)
         uu = np.linspace(0, len(U) - 1, NM)
         Us, Ls = np.interp(uu, np.arange(len(U)), U), np.interp(uu, np.arange(len(Lo)), Lo)
@@ -723,6 +746,8 @@ if __name__ == "__main__":
         i_ = sys.argv.index("--lash-rb"); LASH_RB = float(sys.argv[i_ + 1]); del sys.argv[i_:i_ + 2]
     if "--lash-lum" in sys.argv:
         i_ = sys.argv.index("--lash-lum"); LASH_LUM = float(sys.argv[i_ + 1]); del sys.argv[i_:i_ + 2]
+    if "--mouth-join" in sys.argv:
+        i_ = sys.argv.index("--mouth-join"); MOUTH_JOIN = int(sys.argv[i_ + 1]); del sys.argv[i_:i_ + 2]
     if len(sys.argv) < 8 or sys.argv[1] not in ("eye", "mouth"):
         sys.exit(__doc__)
     (do_eye if sys.argv[1] == "eye" else do_mouth)(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5].split(","), sys.argv[6], sys.argv[7])

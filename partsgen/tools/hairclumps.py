@@ -351,6 +351,62 @@ def build(part):
             f = man['field_back']
             man['clump_back_under'] = {'name': '後ろ髪下地', 'file': 'clump_back_under.png', 'x': base['x'], 'y': base['y'], 'g': 'back', 'shared': True,
                                        'root': [HX, f['top']], 'tip': [HX, f['top'] + f['len']]}
+    # よそから持ってきた房（char.json の hair.<部分>.import。書かなければ何もしない）: 前に作った房の絵（別のフォルダの hair_locks.json の房）を、
+    # under に書いた房のすぐ下へ足す。mirror: 左右の軸の x（3 倍の絵の座標）を書くと、左右を反転して置く（左の房を、右にも使う）
+    for k_, im_ in enumerate(cfg['parts'][part].get('import') or []):
+        src_ = im_['from'] if os.path.isabs(im_['from']) else os.path.join(os.path.dirname(cfg_p), im_['from'])
+        sm_ = json.load(open(os.path.join(src_, 'hair_locks.json'), encoding='utf-8'))
+        e_ = next(c for c in sm_['clumps_' + part] if c['name'] == im_['clump'])
+        img_ = Image.open(os.path.join(src_, e_['file'])).convert('RGBA')
+        x_, root_, tip_ = e_['x'], list(e_['root']), list(e_['tip'])
+        if im_.get('mirror') is not None:
+            ax_ = 2 * float(im_['mirror'])
+            img_ = img_.transpose(Image.FLIP_LEFT_RIGHT)
+            x_ = int(round(ax_ - (e_['x'] + img_.size[0])))
+            root_[0], tip_[0] = ax_ - root_[0], ax_ - tip_[0]
+        if im_.get('bottom') is not None:
+            # bottom: この高さ（3 倍の絵の座標）より下を消す。持ってきた房の下の端が、平らに切れているとき、上の房の後ろへ上げて隠す
+            a_ = np.asarray(img_).astype(np.float32).copy()
+            yy_ = np.arange(a_.shape[0], dtype=np.float32)[:, None] + e_['y']
+            if im_.get('bottom_line'):
+                # bottom_line: true のとき、列ごとに、bottom から下へ見て、最初の輪郭線（暗い線）の下の端で切る（毛先の下の線に沿った切り口になる）
+                lum_ = a_[..., :3] @ np.array([0.299, 0.587, 0.114], np.float32)
+                dk_ = (lum_ < np.percentile(lum_[a_[..., 3] > 200], 4) + 25) & (a_[..., 3] > 128)
+                cut_ = np.full(a_.shape[1], float(im_['bottom']), np.float32)
+                r0_ = int(max(0, float(im_['bottom']) - e_['y']))
+                for cx_ in range(a_.shape[1]):
+                    col_ = np.where(dk_[r0_:, cx_])[0]
+                    if len(col_):
+                        y_ = col_[0]
+                        while y_ + 1 < len(dk_) - r0_ and dk_[r0_ + y_ + 1, cx_]:
+                            y_ += 1
+                        cut_[cx_] = e_['y'] + r0_ + y_ + 1
+                cut_ = cv2.GaussianBlur(cut_[None], (0, 0), 2)[0] if a_.shape[1] > 8 else cut_
+                a_[..., 3] *= np.clip((cut_[None, :] - yy_) / 1.5 + 0.5, 0, 1)
+            else:
+                a_[..., 3] *= np.clip((float(im_['bottom']) - yy_) / 3.0 + 0.5, 0, 1)
+            img_ = Image.fromarray(a_.astype(np.uint8))
+        if im_.get('behind'):
+            # behind: 房の名前。その房の上の端より下（列ごと。margin 画素だけ下）を消す。消した切り口は、その房の後ろに隠れる
+            #（持ってきた房と、その房が、同じ形の毛先で重なって、二重に見えるとき）
+            bh_ = next((c for c in res if c['name'] == im_['behind']), None)
+            if bh_ is not None:
+                ba_ = np.asarray(Image.open(os.path.join(out, bh_['file'])).convert('RGBA'))[..., 3] > 128
+                a_ = np.asarray(img_).astype(np.float32).copy()
+                mg_ = float(im_.get('margin', 25))
+                for cx_ in range(a_.shape[1]):
+                    bx_ = x_ + cx_ - bh_['x']
+                    if 0 <= bx_ < ba_.shape[1] and ba_[:, bx_].any():
+                        top_ = bh_['y'] + np.argmax(ba_[:, bx_]) + mg_ - e_['y']
+                        a_[int(max(0, top_)):, cx_, 3] = 0
+                img_ = Image.fromarray(a_.astype(np.uint8))
+        fn_ = 'clump_%s_imp%02d.png' % (part, k_)
+        img_.save(os.path.join(out, fn_))
+        ent_ = {'name': im_.get('name', '%s取%02d' % ('前' if part == 'front' else '後', k_)), 'file': fn_, 'x': x_, 'y': e_['y'], 'g': e_.get('g', part),
+                'root': root_, 'tip': tip_, 'members': []}
+        names_ = [c['name'] for c in res]
+        res.insert(names_.index(im_['under']) if im_.get('under') in names_ else len(res), ent_)
+        print('import %s <- %s %s%s' % (ent_['name'], src_, im_['clump'], '（左右反転）' if im_.get('mirror') is not None else ''))
     man['clumps_' + part] = res
 
 
