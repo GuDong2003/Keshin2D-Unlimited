@@ -2656,11 +2656,13 @@ function trackCamera(time) {
   const b = {};
   for (const c of res.faceBlendshapes[0].categories) b[c.categoryName] = c.score;
   const m = res.facialTransformationMatrixes[0].data; // 列優先の 4x4
-  // TODO: 要確認 - 回転の符号は実機のカメラで未検証。向きが逆なら「鏡写し」を切り替えるか、ここの符号を直す
+  // 向きの符号: 左右（yaw）と上下（pitch）は、使う人が実機のカメラで確かめた（鏡写しで、画面と同じ向きに動く）。
+  // 首のかしげ（roll）は、前は −s を掛けていて、逆向きに傾いた（使う人の報告）。カメラの行列の回転は、反時計回りが正（右手系・+Y 上）で、
+  // 画面の roll は時計回りが正（+Y 下）なので、ここで 1 回だけ向きを返す（鏡写しのときは s = 1 で、そのまま）
   const s = mirror ? 1 : -1;
   target.yaw = clamp((Math.atan2(m[8], m[10]) / DEG) * -s, -30, 30);
   target.pitch = clamp((Math.asin(clamp(-m[9], -1, 1)) / DEG) * -1, -25, 25);
-  target.roll = clamp((Math.atan2(m[1], m[5]) / DEG) * -s, -25, 25);
+  target.roll = clamp((Math.atan2(m[1], m[5]) / DEG) * s, -25, 25);
   target.bodyX = clamp(target.yaw / 60, -1, 1);
   const eye = (v) => 1 - clamp((v - 0.12) / 0.45, 0, 1);
   const smile = ((b.mouthSmileLeft || 0) + (b.mouthSmileRight || 0)) / 2;

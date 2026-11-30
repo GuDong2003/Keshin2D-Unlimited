@@ -166,7 +166,7 @@ def main():
                 print('  %-12s %s  ずれ %+d,%+d（色が合う割合 %.2f）' % (e['name'], e['id'], dx, dy, v))
             if dx or dy:
                 img = cv2.warpAffine(img, np.float32([[1, 0, dx], [0, 1, dy]]), (w, h))
-            # "patch_base": [{"poly": [[x, y], ...], "feather": 画素, "white": 230, "white_grow": 9}]（3 倍の絵の座標。書かなければしない）:
+            # "patch_base": [{"poly": [[x, y], ...], "feather": 画素, "white": 230, "white_grow": 9, "inpaint_r": 9, "shift": [dx, dy], "ring_px": 0}]（3 倍の絵の座標。書かなければしない）:
             # その範囲を、基準画像（00_base_3x）の絵で置き換える（描かせた絵で、毛束の根元・輪郭線が、薄く消えていた所）。
             # 範囲に入った、髪でない白い物（髪留めの白い顔とその輪郭線。white より明るい所を white_grow 画素ふくらませた所）は、まわりの髪の色で埋める
             #（髪留めの裏へ、髪が続く。差し込み代）。mirror の層には、返した形で効く
@@ -187,9 +187,19 @@ def main():
                 # 大きな白い面だけ（髪留めの顔）。輪郭線のふちの、細い白い光は、白い物に入れない（入れると、輪郭線がぎざぎざに欠けた）
                 nW, lW, sW, _ = cv2.connectedComponentsWithStats(wht.astype(np.uint8), connectivity=4)
                 wht = np.isin(lW, [k for k in range(1, nW) if sW[k, cv2.CC_STAT_AREA] >= int(pb.get('white_area', 1500))])
+                if int(pb.get('ring_px', 0)) > 0:
+                    # ring_px（書かなければ 0）: 白い面のまわりの、暗い輪郭線（髪留めのふち）も、埋める所に入れる（この画素まで）。
+                    # 入れないと、埋めた所に、ふちの紫が流れ込み、髪留めが少し動くと、そのまわりに紫のかたまりがのぞく
+                    rk = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * int(pb['ring_px']) + 1,) * 2)
+                    lumb = bc @ np.array([0.299, 0.587, 0.114], np.float32)
+                    wht = wht | ((cv2.dilate(wht.astype(np.uint8), rk) > 0) & (lumb < float(pb.get('ring_lum', 160))) & (ba > 0.5))
                 wht = cv2.dilate(wht.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * int(pb.get('white_grow', 9)) + 1,) * 2)) > 0
-                fill = cv2.inpaint(np.clip(bc, 0, 255).astype(np.uint8), (wht | (ba < 0.5)).astype(np.uint8), 9, cv2.INPAINT_TELEA).astype(np.float32)
+                fill = cv2.inpaint(np.clip(bc, 0, 255).astype(np.uint8), (wht | (ba < 0.5)).astype(np.uint8), int(pb.get('inpaint_r', 9)), cv2.INPAINT_TELEA).astype(np.float32)
                 bc = np.where(wht[..., None], fill, bc); ba = np.where(wht, 1.0, ba)
+                if pb.get('shift'):
+                    # shift: [dx, dy]（書かなければ 0）: 写す基準画像の絵を、ずらす（描かせた絵の線と、つなぎ目で、ぴったり合わせる）
+                    Ms = np.float32([[1, 0, float(pb['shift'][0])], [0, 1, float(pb['shift'][1])]])
+                    bc = cv2.warpAffine(bc, Ms, (w, h), borderMode=cv2.BORDER_REPLICATE); ba = cv2.warpAffine(ba, Ms, (w, h))
                 # 範囲の中は、描かせた絵を、基準画像の絵に置き換える（重ねるのではない。描かせた絵の、薄く消えかけた根元が残らない）
                 pa = ba * mf
                 na = pa + img[..., 3] / 255 * (1 - mf)

@@ -178,9 +178,13 @@ export function setupKeyShapes(env) {
       gl.bindBuffer(gl.ARRAY_BUFFER, m.pb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, d);
     };
     // 下まつげ・目尻の線・二重の線（開いた目から取った 1 枚）。いつも見せる。ふつうに重ねる
+    // model.keyEyeUnderFade（[閉じた側, 開いた側]。書かなければ、いつも見せる = 前と同じ）: 目の開きがこの間で、下まつげを消していく
+    //（閉じた目・まばたきの途中で、開いた目の形の下まつげが、閉じた目のすぐ下に、ちぎれた破線と赤い点のまま残った）
+    const UF = Array.isArray(model.keyEyeUnderFade) ? model.keyEyeUnderFade : null;
     ke.drawUnder = () => {
       if (crease) { place(crease); drawRaw(crease.mesh, crease.tex, 1); }
-      if (under) { place(under); drawRaw(under.mesh, under.tex, 1); }
+      const ua = UF ? sstep(UF[0], UF[1], ke.apert) : 1;
+      if (under && ua > 0.004) { place(under); drawRaw(under.mesh, under.tex, ua); }
       // 目尻の線と影は、開いた目の形のまま、まつげの帯について動かすだけなので、目が細くなると、白目との境目で、ぎざぎざにずれる。
       // 開きが 9 割を切ったら消しはじめ、6 割で消す（前は 7.5 割〜3 割。半目で、灰色の ぎざぎざ が目尻に残った）
       const ca = sstep(0.62, 0.92, ke.apert);

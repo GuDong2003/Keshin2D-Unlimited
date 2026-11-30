@@ -287,6 +287,7 @@ if os.environ.get("MOUTH_SHEET_REF") and os.path.isfile(os.environ["MOUTH_SHEET_
 #     画面右の目へは、左右を返して、瞳の中心を合わせて置く。線（T・B・L）は、書き出しの最後に、モデルの座標へ直す
 # 口: key/mouth.json と key/mouth_<名前>.png
 KEY_DIR = os.environ.get("KEY_DIR", "")
+KEY_CLEAN_CHK_ = {}                      # key_eye_clean の確認の絵（消す前と、あと）
 KEY_EYE, KEY_EYE_IMG, KEY_EYE_POS, KEY_MOUTH, KEY_MOUTH_IMG = None, {}, None, None, {}
 if KEY_DIR and os.path.isfile(os.path.join(KEY_DIR, "eye.json")) and os.path.isfile(os.path.join(pdir, "manifest.json")):
     KEY_EYE = json.load(open(os.path.join(KEY_DIR, "eye.json")))
@@ -323,10 +324,42 @@ if KEY_DIR and os.path.isfile(os.path.join(KEY_DIR, "eye.json")) and os.path.isf
             v_ = v_.copy()
             v_[..., :3] = np.clip(c_ * (1 - wr_) + tc_ * wr_, 0, 255).astype(v_.dtype)
             print("key_eye_crease_tint: 二重の線の赤い所（%d 画素）を、RGB %s に" % (int(((wr_[..., 0] > 0.5) & (v_[..., 3] > 127)).sum()), [int(t_) for t_ in CHAR["key_eye_crease_tint"]]))
+        kec_ = CHAR.get("key_eye_clean")
+        if kec_ and (nm_ in (kec_.get("keys") or []) or any(er_.get("key") == nm_ for er_ in kec_.get("erase") or [])):
+            # char.json の key_eye_clean（書かなければ、しない = 前と同じ）: 目のキーの絵のごみを消す。
+            #   keys: この絵は、いちばん大きい塊（まつげの帯。grow 画素ふくらませてつながる物）のほかを消す（目尻の外の、顔の輪郭線のかすれ・下に浮いた細い線）
+            #   erase: [{"key": 名前, "poly": [[x, y], ...]（シートの絵の座標）}]: その範囲を消す（閉じた目の下にぶら下がった ▽ と赤いとげ）
+            v0_ = v_.copy(); v_ = v_.copy()
+            if nm_ in (kec_.get("keys") or []):
+                am_ = (v_[..., 3] > 20).astype(np.uint8)
+                g_ = int(kec_.get("grow", 6))
+                n2_, lb2_, st2_, _ = cv2.connectedComponentsWithStats(cv2.dilate(am_, ell(2 * g_ + 1)), connectivity=8)
+                if n2_ > 2:
+                    big2_ = 1 + int(np.argmax(st2_[1:, cv2.CC_STAT_AREA]))
+                    v_[..., 3] = np.where(lb2_ == big2_, v_[..., 3], 0)
+            for er_ in kec_.get("erase") or []:
+                if er_.get("key") == nm_:
+                    em_ = np.zeros(v_.shape[:2], np.uint8)
+                    cv2.fillPoly(em_, [np.round(np.array(er_["poly"], np.float32)).astype(np.int32)], 255)
+                    v_[..., 3] = np.where(em_ > 0, 0, v_[..., 3])
+            KEY_CLEAN_CHK_[nm_] = (v0_, v_)
+            print("key_eye_clean: %s から %d 画素を消した" % (nm_, int(((v0_[..., 3] > 20) & (v_[..., 3] <= 20)).sum())))
         pm_ = _premult(v_[..., :3].astype(np.float32), v_[..., 3].astype(np.float32) / 255)
         KEY_EYE_IMG[nm_] = {"L": _place(pm_, kwS_, khS_, kxL_, kyL_ + KDY_),
                             "R": _place(pm_[:, ::-1], kwS_, khS_, kxR_, kyL_ + dyR_ + KDY_)}
     print("key eye: box %s, keys %s, R at x %d dy %+d" % (kb_, " ".join(KEY_EYE["keys"]), x0R_, dyR_))
+    if KEY_CLEAN_CHK_ and os.environ.get("EXTRAS_DIR"):
+        # 確認の絵: 左が消す前、右が消したあと（背景は緑）
+        rows_ = []
+        for nm_, (b0_, b1_) in KEY_CLEAN_CHK_.items():
+            def on_k_(vv):
+                al_ = vv[..., 3:4].astype(np.float32) / 255
+                return vv[..., :3].astype(np.float32) * al_ + np.array([180, 230, 200], np.float32) * (1 - al_)
+            r_ = np.clip(np.hstack([on_k_(b0_), np.full((b0_.shape[0], 8, 3), 255.0), on_k_(b1_)]), 0, 255).astype(np.uint8)
+            cv2.putText(r_, nm_, (8, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 220), 2)
+            rows_.append(r_)
+        os.makedirs(os.path.join(os.environ["EXTRAS_DIR"], "_check"), exist_ok=True)
+        cv2.imwrite(os.path.join(os.environ["EXTRAS_DIR"], "_check", "key_eye_clean.png"), np.clip(np.vstack(rows_), 0, 255).astype(np.uint8))
 if KEY_DIR and os.path.isfile(os.path.join(KEY_DIR, "mouth.json")):
     KEY_MOUTH = json.load(open(os.path.join(KEY_DIR, "mouth.json")))
     mb2_ = KEY_MOUTH["box"]
@@ -1608,6 +1641,49 @@ for ci_, cc_ in enumerate(CHAR.get("layer_cut_curve") or []):
         cv2.imwrite(os.path.join(os.environ["EXTRAS_DIR"], "_check", "cut_curve_%d.png" % ci_), cv2.resize(np.clip(sh_, 0, 255).astype(np.uint8), None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC))
     print("layer_cut_curve: %s を折れ線で整えた（x %.0f〜%.0f）" % (cc_["layer"], pts_[0][0], pts_[-1][0]))
 
+# ---------- レイヤーの、楕円（か多角形）の中を、まわりの明るい色から、なめらかに埋める（char.json の layer_inpaint。書かなければ、しない = 前と同じ）
+#   [{"layer": "胸リボン", "oval": [x0, y0, x1, y1]（3 倍の絵）か "poly": [[x, y], ...], "iters": 90, "ring_lum_min": 180}]
+#   まわりの、明るい所（ring_lum_min より明るい。外の輪郭線は使わない）の色を初めの値にして、まわりの値の平均をくり返し入れる（ラプラスの埋め方）。
+#   胸のうさぎのブローチの顔（中途半端に残った線と、紫のにじみ）を消して、顔なしにした（usagi）。確認の絵: 作業フォルダの _check/inpaint_<番号>.png
+for ii_, ip_ in enumerate(CHAR.get("layer_inpaint") or []):
+    names_ = [n_ for n_, *_ in spec]
+    if ip_["layer"] not in names_ or spec[names_.index(ip_["layer"])][2] is None:
+        print("layer_inpaint: %s はありません" % ip_["layer"]); continue
+    j_ = names_.index(ip_["layer"])
+    cr_, ca_ = spec[j_][2]
+    h_, w_ = ca_.shape[:2]
+    if ip_.get("oval"):
+        x0_, y0_, x1_, y1_ = [float(v) for v in ip_["oval"]]
+        cx_, cy_, rx_, ry_ = (x0_ + x1_) / 2, (y0_ + y1_) / 2, max(1.0, (x1_ - x0_) / 2), max(1.0, (y1_ - y0_) / 2)
+        yy_, xx_ = np.mgrid[0:h_, 0:w_]
+        mk_ = ((((xx_ - cx_) / rx_) ** 2 + ((yy_ - cy_) / ry_) ** 2) <= 1.0) & (ca_ > 0.5)
+    else:
+        m8_ = np.zeros((h_, w_), np.uint8)
+        cv2.fillPoly(m8_, [np.round(np.array(ip_["poly"], np.float32)).astype(np.int32)], 255)
+        mk_ = (m8_ > 0) & (ca_ > 0.5)
+    f_ = cr_.astype(np.float32)
+    lum_ = 0.114 * f_[..., 0] + 0.587 * f_[..., 1] + 0.299 * f_[..., 2]
+    ring_ = (cv2.dilate(mk_.astype(np.uint8), ell(9)) > 0) & ~mk_ & (ca_ > 0.9) & (lum_ > float(ip_.get("ring_lum_min", 180)))
+    if not mk_.any() or not ring_.any():
+        print("layer_inpaint: %s の範囲・まわりの色が取れません" % ip_["layer"]); continue
+    ys_, xs_ = np.where(mk_)
+    by0_, by1_, bx0_, bx1_ = max(0, ys_.min() - 12), min(h_, ys_.max() + 13), max(0, xs_.min() - 12), min(w_, xs_.max() + 13)
+    sub_ = f_[by0_:by1_, bx0_:bx1_].copy(); msub_ = mk_[by0_:by1_, bx0_:bx1_]
+    sub_[msub_] = np.median(f_[ring_], axis=0)
+    for _ in range(int(ip_.get("iters", 90))):
+        nb_ = (np.roll(sub_, 1, 0) + np.roll(sub_, -1, 0) + np.roll(sub_, 1, 1) + np.roll(sub_, -1, 1)) * 0.25
+        sub_[msub_] = nb_[msub_]
+    out_ = f_.copy(); out_[by0_:by1_, bx0_:bx1_] = sub_
+    spec[j_] = spec[j_][:2] + ((out_, ca_),) + spec[j_][3:]
+    if os.environ.get("EXTRAS_DIR"):
+        def on_i_(rr):
+            al_ = ca_[by0_ - 30:by1_ + 30, bx0_ - 30:bx1_ + 30, None]
+            return rr[by0_ - 30:by1_ + 30, bx0_ - 30:bx1_ + 30] * al_ + 128 * (1 - al_)
+        sh_ = np.hstack([on_i_(f_), np.full((by1_ - by0_ + 60, 8, 3), 255.0), on_i_(out_)])
+        os.makedirs(os.path.join(os.environ["EXTRAS_DIR"], "_check"), exist_ok=True)
+        cv2.imwrite(os.path.join(os.environ["EXTRAS_DIR"], "_check", "inpaint_%d.png" % ii_), cv2.resize(np.clip(sh_, 0, 255).astype(np.uint8), None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC))
+    print("layer_inpaint: %s の %d 画素を、まわりの色で埋めた" % (ip_["layer"], int(mk_.sum())))
+
 # ---------- 指定したレイヤーの肌の色を、基準のレイヤー（顔の肌）の色にそろえる（char.json の skin_match。書かなければ、しない = 前と同じ）
 #   [{"layers": ["前腕左", "前腕右"], "ref": "輪郭ベース", "strength": 1.0, "rb_min": 5, "rg_min": 4, "lum_min": 165}]
 #   肌の画素（R − B・R − G・明るさの 3 つの条件のやわらかい重み）だけを、白（255）からの距離に倍率を掛けて、基準の肌の中央値の色へ寄せる
@@ -1667,6 +1743,55 @@ for sm_ in CHAR.get("skin_match") or []:
         rows_ = [np.hstack([face_, np.full((440, 10, 3), 255, np.float32), t_]) for t_ in tiles_]
         os.makedirs(os.path.join(os.environ["EXTRAS_DIR"], "_check"), exist_ok=True)
         cv2.imwrite(os.path.join(os.environ["EXTRAS_DIR"], "_check", "skin_match.png"), np.vstack(rows_).astype(np.uint8))
+
+# ---------- 白目と肌の境目を、肌の色へなじませる（char.json の sclera_soft。書かなければ、しない = 前と同じ）
+#   {"tint_px": 15, "strength": 0.72, "blur": 2.5, "top_keep": 0.25, "ref": "輪郭ベース"}（"skin_rgb": [R, G, B] で肌の色を決めてもよい）
+#   色: 白目のふちから内側 tint_px 画素で、肌の色へ 2 次の曲線で寄せる（不透明度は変えないので、白目の形で切り抜く瞳は、ふちでも透けない）。
+#   不透明度: ふちを、対称のガウスで blur だけぼかす（0.5 の所は動かないので、まぶたの線 lid_curves・まばたきは、ずれない）。
+#   白目の上の部分（高さの top_keep より上）と、暗い所（上まぶたの影）は、どちらも変えない。目頭のふちに輪郭線の無い絵で、白目の切り抜きが、
+#   肌の上に、くっきり見えた（usagi）
+if CHAR.get("sclera_soft"):
+    ss_ = CHAR["sclera_soft"]
+    names_ = [n_ for n_, *_ in spec]
+    if ss_.get("skin_rgb"):
+        skin_bgr_ = np.array(ss_["skin_rgb"][::-1], np.float32)
+    else:
+        ref_n_ = ss_.get("ref", "輪郭ベース")
+        skin_bgr_ = None
+        if ref_n_ in names_ and spec[names_.index(ref_n_)][2] is not None:
+            rb_, ra_ = spec[names_.index(ref_n_)][2]
+            rf_ = rb_.astype(np.float32)
+            rm_ = (ra_ > 0.94) & (rf_[..., 2] > 200) & (rf_[..., 2] - rf_[..., 0] > 10) & (rf_[..., 2] - rf_[..., 1] > 8)
+            skin_bgr_ = np.median(rf_[rm_], axis=0) if rm_.sum() > 50 else None
+        if skin_bgr_ is None:
+            skin_bgr_ = np.array([232.0, 229.0, 253.0], np.float32)
+    tint_px_, strength_ = float(ss_.get("tint_px", 15)), float(ss_.get("strength", 0.72))
+    blur_s_, top_k_ = float(ss_.get("blur", 2.5)), float(ss_.get("top_keep", 0.25))
+    for wn_ in ss_.get("layers", ["白目R", "白目L"]):
+        if wn_ not in names_ or spec[names_.index(wn_)][2] is None:
+            print("sclera_soft: %s はありません" % wn_); continue
+        idx_ = names_.index(wn_); it_ = spec[idx_]
+        bgr_, a_ = it_[2]
+        f_ = bgr_.astype(np.float32)
+        m_ = (a_ > 0.5).astype(np.uint8)
+        ys_ = np.where(m_.any(1))[0]
+        if not len(ys_):
+            continue
+        y0_, y1_ = ys_.min(), ys_.max()
+        dist_ = cv2.distanceTransform(m_, cv2.DIST_L2, 5)
+        yn_ = (np.arange(a_.shape[0], dtype=np.float32)[:, None] - y0_) / max(1.0, float(y1_ - y0_))
+        lum_ = 0.114 * f_[..., 0] + 0.587 * f_[..., 1] + 0.299 * f_[..., 2]
+        wz_ = np.clip((yn_ - top_k_) / 0.18, 0.0, 1.0) * np.clip((lum_ - 220.0) / 20.0, 0.0, 1.0)
+        t_ = (np.clip(1.0 - dist_ / max(1.0, tint_px_), 0.0, 1.0) ** 2) * strength_ * wz_
+        out_f_ = f_ * (1.0 - t_[..., None]) + skin_bgr_[None, None, :] * t_[..., None]
+        out_f_ = np.where((a_ > 0.1)[..., None], out_f_, skin_bgr_[None, None, :])     # ぼかして外へ広がる所が、黒ずまないように
+        out_a_ = a_
+        if blur_s_ > 0:
+            ab_ = cv2.GaussianBlur(a_.astype(np.float32), (0, 0), blur_s_)
+            wd_ = np.clip(cv2.dilate(wz_.astype(np.float32), ell(15)), 0, 1)
+            out_a_ = a_ * (1.0 - wd_) + ab_ * wd_
+        spec[idx_] = it_[:2] + ((np.clip(out_f_, 0, 255).astype(np.float32), np.clip(out_a_, 0, 1).astype(np.float32)),) + it_[3:]
+        print("sclera_soft: %s の白目のふちを、肌の色 RGB %s へなじませた（tint_px %.0f・blur %.1f）" % (wn_, skin_bgr_[::-1].round(1).tolist(), tint_px_, blur_s_))
 
 # ---------- レイヤーの下の部分を、色の領域で、奥の別のレイヤーに分ける（char.json の layer_peel。書かなければ、しない = 前と同じ）
 #   [{"from": "スカート", "name": "ペチコート", "y_min": 3 倍の絵の y, "gr_max": 6, "lum_min": 150, "line_r": 5, "fill_up": 画素, "fill_feather": 画素}]
@@ -2352,7 +2477,7 @@ if KEY_MOUTH and KEY_MOUTH_IMG:
 # hairWrap: 後ろの房を、形を保ったまま、頭のまわりを回る塊として動かす強さ（0〜1。エンジンの HAIR_WRAP。頭の横に大きく張り出した房があるキャラ）
 # bodyTurn3d・legCurve・hipLean・hipStatic・mouseRoll・headSpring・bodyY・legIK: 体のひねり・脚の重心・首のかしげ・頭の追いかけ方（エンジンの同じ名前の項目。書かなければ前と同じ）
 for k_ in ("browAmp", "browTint", "lashOver", "lidShadow", "expr", "exprHide", "pinAttach", "mouthKeySharp", "keyMouthShapes", "noseAxis", "hairWrap", "diffAttach", "eyeLineClip", "hatDome",
-           "bodyTurn3d", "legCurve", "hipLean", "hipStatic", "mouseRoll", "headSpring", "bodyY", "legIK"):
+           "bodyTurn3d", "legCurve", "hipLean", "hipStatic", "mouseRoll", "headSpring", "bodyY", "legIK", "keyEyeUnderFade"):
     if CHAR.get(k_) is not None:
         MODEL[k_] = CHAR[k_]                        # 眉の動きの大きさ、キャラごとの表情の足し・上書き。pinAttach: 髪飾りの動き（"skin" = 頭の面に沿う）
 if CHAR.get("iris_hl_split"):
