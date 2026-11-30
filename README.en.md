@@ -144,7 +144,7 @@ Add them after `index.html?`, joined with `&`.
 | `yaw`, `pitch`, `roll` | `yaw=20` | Head turn, nod and tilt in degrees; the model is held there |
 | `cx`, `cy`, `zoom` | `zoom=2&cy=800` | View centre and size (the saved placement is then ignored) |
 
-The sliders under キャラを作る人向け can also be set by name (for example `yawMax=25`; the names are in `PARAMS` and `TUNE` in `js/avatar.js`). `set=`, which carries all tuning values, is produced by the OBS URL button.
+The sliders under キャラを作る人向け can also be set by name (for example `yawMax=25`; the names are in `PARAMS` and `TUNE` in `js/presets.js`). `set=`, which carries all tuning values, is produced by the OBS URL button.
 
 ## Make your own character
 
@@ -187,7 +187,10 @@ Folder layout:
 
 | Path | Contents |
 |---|---|
-| `index.html`, `js/avatar.js` | The viewer and the engine |
+| `index.html`, `js/avatar.js` | The viewer and the engine (loading, assembly, main loop) |
+| `js/presets.js`, `js/gl.js`, `js/rig.js`, `js/rig_leg.js` | Parameter tables, WebGL, head and body pose, leg bending |
+| `js/eyes.js`, `js/mouth.js`, `js/sway.js`, `js/hair.js`, `js/physics.js`, `js/pin_eyes.js`, `js/parts.js` | Eyes and brows, vector mouth, hair sway, hair locks and clumps, physics, ornament eyes, per-layer deformers |
+| `js/render.js`, `js/input.js`, `js/ui.js` | Rendering, input (mouse, camera, mic, demo), control panel |
 | `js/keyshape.js` | Drives the eyes and the mouth by deforming drawn key shapes |
 | `js/lipsync.js` | Microphone lip sync (volume and vowels) |
 | `models/<name>/` | A model (`model.json` and `parts/*.png`). `kurage02` and `chiwa` are bundled |

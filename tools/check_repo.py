@@ -198,7 +198,8 @@ def check_server():
                 time.sleep(0.1)
         try:
             listed = [m["name"] for m in json.loads(get("models/index.json")[1])["models"]]
-            for p in ["index.html", "js/avatar.js", "js/keyshape.js", "js/lipsync.js"] + ["models/%s/model.json" % n for n in listed]:
+            js_ = sorted("js/" + f for f in os.listdir(os.path.join(ROOT, "js")) if f.endswith(".js"))   # エンジンのモジュールの全部
+            for p in ["index.html"] + js_ + ["models/%s/model.json" % n for n in listed]:
                 st, body = get(p)
                 if st != 200 or not body:
                     err = p

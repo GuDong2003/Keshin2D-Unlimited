@@ -143,7 +143,7 @@ http://127.0.0.1:8770/index.html?model=kurage02&ui=0&bg=transparent
 | `yaw`・`pitch`・`roll` | `yaw=20` | 顔の左右・上下・かしげ（度）。指定すると、その向きで止めて表示します |
 | `cx`・`cy`・`zoom` | `zoom=2&cy=800` | 表示の中心と大きさ（指定すると、保存した配置を使いません） |
 
-ほかに、「キャラを作る人向け」のスライダーの項目も、名前で指定できます（例: `yawMax=25`。名前は `js/avatar.js` の `PARAMS`・`TUNE`）。調整した値をまとめて渡す `set=` は、「OBS 用の URL をコピー」が作ります。
+ほかに、「キャラを作る人向け」のスライダーの項目も、名前で指定できます（例: `yawMax=25`。名前は `js/presets.js` の `PARAMS`・`TUNE`）。調整した値をまとめて渡す `set=` は、「OBS 用の URL をコピー」が作ります。
 
 ## 自分のキャラクターを作る
 
@@ -183,7 +183,10 @@ http://127.0.0.1:8770/index.html?model=kurage02&ui=0&bg=transparent
 
 | 場所 | 内容 |
 |---|---|
-| `index.html`、`js/avatar.js` | ビューアとエンジン |
+| `index.html`、`js/avatar.js` | ビューアとエンジン（読み込み・組み立て・メインループ） |
+| `js/presets.js`・`js/gl.js`・`js/rig.js`・`js/rig_leg.js` | パラメータの表、WebGL、頭と体の立体と姿勢、脚の屈伸 |
+| `js/eyes.js`・`js/mouth.js`・`js/sway.js`・`js/hair.js`・`js/physics.js`・`js/pin_eyes.js`・`js/parts.js` | 目と眉、ベクターの口、髪の揺れ、髪の毛束と房、揺れ物、髪飾りの目、レイヤーごとの動かし方 |
+| `js/render.js`・`js/input.js`・`js/ui.js` | 描画、入力（マウス・カメラ・マイク・デモ）、操作パネル |
 | `js/keyshape.js` | 目と口を、描いた絵（キーの形）の変形で動かす |
 | `js/lipsync.js` | マイクの口パク（音の大きさと母音） |
 | `models/<名前>/` | モデル（`model.json` と `parts/*.png`）。同梱は `kurage02` と `chiwa` |

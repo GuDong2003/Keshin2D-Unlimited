@@ -1,0 +1,149 @@
+// 髪の揺れ（ばね振り子）と、瞳のぷるん。avatar.js から分けた（Unlimited のリファクタリングの段階 1。中身は変えていない）。
+// env: avatar.js の値と関数（R0・ST・USER・clamp・eyes・lerp・pose・q・tune）、そのときの値（getter）: stepLockChildren・stepPhys
+export function setupSway(env) {
+  const { R0, ST, USER, clamp, eyes, lerp, pose, q, tune } = env;
+  // ---- 髪の揺れ（ばね振り子） -------------------------------------------------
+  // phi が根元側の振れ角、phi2 が毛先の遅れ。k ばね、c 減衰、gain 頭の動きの効き、grav 傾けたとき垂れる量
+  // z は、その髪が頭の回る軸からどれだけ前（+）・後ろ（-）にあるか（顔の半幅 R0 を 1 として）。
+  // 振り向くと、前の髪と後ろの髪は逆向きに動くので、取り残される向きも逆になる（ねらい: 振り向いた反対側に、後ろ髪が広がって見える）。
+  // turn は、振り向きに対する効きの倍率（左右の上限が小さいので、実際の動きより強めに効かせる）、
+  // drag は、振り向いている間じゅう髪が後ろへ流れる量（速さに比例。止まると、毛先が遅れて戻る）
+  const SWAY = {
+    bangs: { k: 210, c: 15, gain: 0.55, grav: 0.10, z: 1.0, turn: 0.8, drag: 0.3 },
+    side: { k: 95, c: 9, gain: 0.9, grav: 0.30, z: 0.75, turn: 1.6, drag: 1.0 },
+    back: { k: 60, c: 7, gain: 1.0, grav: 0.38, z: -0.8, turn: 1.6, drag: 1.0 },
+    tail: { k: 48, c: 5.5, gain: 1.4, grav: 0.5, z: -0.9, turn: 1.6, drag: 1.2 },
+    ahoge: { k: 150, c: 5, gain: 1.6, grav: 0.15, z: 0.5, turn: 1.2, drag: 0.6 },
+    ribbon: { k: 130, c: 10, gain: 0.7, grav: 0.2, z: -0.6, turn: 1.2, drag: 0.6 },
+  };
+  // 房モデル専用のばね（ねらいは「バネのあるコシ・小気味よい揺れ戻り」: 高めの k + 減衰比 ζ ≈ 0.27 で 1.5〜2 回弾んでスッと収まる）
+  const CLUMP_SWAY = {
+    bangs: { k: 260, c: 9.5, gain: 0.46, grav: 0.08, z: 0.90, turn: 0.75, drag: 0.22, seed: 1.1 },
+    side:  { k: 135, c: 6.2, gain: 0.76, grav: 0.22, z: 0.70, turn: 1.25, drag: 0.65, seed: 2.7 },
+    back:  { k: 95,  c: 5.2, gain: 0.85, grav: 0.28, z: -0.75, turn: 1.30, drag: 0.75, seed: 4.3 },
+  };
+  // w2 は毛先の速さ（毛先もばねにして、行きすぎてから戻る）。by・wy は上下のはずみ
+  for (const k in SWAY) Object.assign(SWAY[k], { phi: 0, w: 0, phi2: 0, w2: 0, by: 0, wy: 0, seed: Math.random() * 10, yv: 0, ys: 0 });
+  // 房（レイヤー）ごとのばね。種類ごとの値（SWAY）を元に、速さ・止まりやすさ・大きさを少しずつ変えた、別々のばねを持たせる
+  // （ねらい: 左右の髪は、同じ動きをしない。少しずつ違う時間で揺れて、ばらける）。
+  // 幅の広い後ろ髪は 1 枚の絵なので、左半分と右半分に別のばねを持たせ、まん中でなめらかにつなぐ（絵は崩れない）。
+  // ばらつきの大きさは tune.strand（0 で、全部が種類ごとの値と同じ = 前と同じ動き）
+  const SWAY_INST = [];
+  function swayInst(grp, clump = false) {
+    const g = (clump && CLUMP_SWAY[grp]) || SWAY[grp], i = SWAY_INST.length;
+    const s = { g, clump, phi: 0, w: 0, phi2: 0, w2: 0, by: 0, wy: 0, yv: 0, ys: 0,
+      vk: Math.sin(i * 2.4 + 0.5), vc: Math.sin(i * 4.1 + 1.1), vg: Math.sin(i * 1.3 + 2.0), ds: i * 1.9 };
+    SWAY_INST.push(s);
+    return s;
+  }
+  const swayByLayer = {};
+  ST.lastYawS = null;
+  const YAW_TEST = q.has('yawTest');
+  const EXPR_TEST = q.get('exprTest');
+  const forcedSway = q.has('sway') ? +q.get('sway') : null;
+  // 確認用: sway= で止めるとき、毛束ごとの毛先の遅れを、束ごとに違う向きへ入れる量（束どうしが離れたとき、下から何が見えるかを確かめる）
+  const swaySpread = q.has('swaySpread') ? +q.get('swaySpread') : 0;
+  ST.headVX = 0; ST.lastHeadX = null; ST.headVY = 0; ST.lastHeadY = null;
+  // ---- 瞳のぷるん ---------------------------------------------------------------
+  // まばたきで目が開ききった瞬間を合図に、瞳を「きゅっと縮む → 縦に大きくふくらむ → 縦と横で違う速さで揺れ戻る」と動かす。
+  // この時間曲線と定数、うるみのゆらめき、左右の目の少しのずれは、PuruPuru PNGTuber（Apache License 2.0。出典は THIRD_PARTY_NOTICES.md。
+  // https://github.com/rotejin/PuruPuruPNGTuber ）の app.js（computeBounceXY・updateHighlightPulse・tearLensWarpPoint）の考え方を、
+  // このエンジンの「独立した瞳のレイヤー」向けに書き直したもの。
+  const TAU = Math.PI * 2;
+  const smoother = (t) => t * t * t * (t * (t * 6 - 15) + 10);
+  function puruXY(dt, out) {
+    out[0] = out[1] = 0;
+    if (dt < 0 || dt > 0.95) return;
+    const ANT = 0.04, SWELL = 0.082;                      // 縮む予備動作 40ms、ふくらむ 82ms
+    if (dt < ANT) { out[0] = out[1] = -smoother(dt / ANT) * 0.16; return; }
+    if (dt < ANT + SWELL) { const e = smoother((dt - ANT) / SWELL); out[0] = lerp(-0.16, 0.22, e); out[1] = lerp(-0.16, 0.42, e); return; }
+    const bt = dt - (ANT + SWELL), decay = Math.exp(-bt * 4.2);
+    out[0] = decay * (Math.cos(TAU * bt * 4.0) * 0.78 + Math.sin(TAU * bt * 6.9 + 0.25) * 0.22) * 0.21;
+    out[1] = decay * (Math.cos(TAU * bt * 5.0 + 0.08) * 0.8 + Math.sin(TAU * bt * 8.3 + 0.65) * 0.2) * 0.39;
+  }
+  const forcedPuru = q.has('puruT') ? +q.get('puruT') : null;   // 確認用: ぷるんを、合図から決まった秒数の所で止める
+  ST.eyeRest = 1;       // 今の表情での「開いた目」の開き（細めた表情でも、開ききったことが分かるように）
+  const puruTmp = [0, 0];
+  // 位置のゆれは、視線が動いたとき・頭が動いたときに、ばねを弾く
+  function stepEyeJig(dt, dv, dvy, time) {
+    const steps = Math.max(1, Math.ceil(dt / 0.008)), h = dt / steps, amt = tune.sway * USER.sway / 1.5, ts = time / 1000;
+    const follow = 1 - Math.exp(-dt * 38);
+    for (const key of ['R', 'L']) {
+      const e = eyes[key], j = e.jig, late = key === 'L';   // 画面右の目は 26ms 遅らせ、少し小さく揺らす（左右がそろいすぎないように）
+      const op = Math.min(e.open, 1);
+      if (op < 0.4 * ST.eyeRest) j.armed = true;
+      else if (j.armed && op >= 0.94 * ST.eyeRest) { j.armed = false; j.t0 = ts + (late ? 0.026 : 0); }
+      if (forcedPuru !== null) { puruXY(forcedPuru, puruTmp); j.px = puruTmp[0]; j.py = puruTmp[1]; j.sh = 0; }
+      else {
+        puruXY(ts - j.t0, puruTmp);
+        j.px += (puruTmp[0] * (late ? 0.96 : 1) - j.px) * follow;
+        j.py += (puruTmp[1] * (late ? 0.96 : 1) - j.py) * follow;
+        const i = late ? 1 : 0;
+        j.sh = ST.idle ? Math.sin(TAU * (ts * 1.45 + i * 0.17)) * 0.006 + Math.sin(TAU * (ts * 2.35 + i * 0.31)) * 0.003 : 0;
+      }
+      if (forcedSway !== null) { j.jx = j.jy = 0; j.pgx = e.gx; j.pgy = e.gy; continue; }
+      j.vx += (-(e.gx - j.pgx) * 20 * 9 - dv * 0.004) * amt;      // 視線・頭の動きに遅れてついていく
+      j.vy += (-(e.gy - j.pgy) * 13 * 9 - dvy * 0.004) * amt;
+      j.pgx = e.gx; j.pgy = e.gy;
+      for (let i = 0; i < steps; i++) {
+        j.vx += (-260 * j.jx - 13 * j.vx) * h; j.jx += j.vx * h;
+        j.vy += (-260 * j.jy - 13 * j.vy) * h; j.jy += j.vy * h;
+      }
+      j.jx = clamp(j.jx, -9, 9); j.jy = clamp(j.jy, -7, 7);
+    }
+  }
+  function stepSway(dt, time) {
+    const hx = pose.sinY * 150 + pose.ox - pose.sr * 420;   // 頭の横位置の目安
+    const vx = ST.lastHeadX === null ? 0 : (hx - ST.lastHeadX) / dt;
+    ST.lastHeadX = hx;
+    const dv = vx - ST.headVX;
+    ST.headVX = vx;
+    const hy = pose.oy + pose.sinP * 260 + Math.abs(pose.sr) * 60;   // 頭の縦位置の目安
+    const vy = ST.lastHeadY === null ? 0 : (hy - ST.lastHeadY) / dt;
+    ST.lastHeadY = hy;
+    const dvy = vy - ST.headVY;
+    ST.headVY = vy;
+    stepEyeJig(dt, dv, dvy, time);
+    const roll = Math.atan2(pose.sr, pose.cr);
+    env.stepPhys(dt, dv, dvy, roll, time);
+    const steps = Math.max(1, Math.ceil(dt / 0.008)), h = dt / steps;
+    // 振り向きの速さ（頭の回る軸から R0 だけ前にある点の、横の速さ px/秒）
+    const yawS = pose.sinY * R0, yawV = ST.lastYawS === null ? 0 : (yawS - ST.lastYawS) / dt;
+    ST.lastYawS = yawS;
+    const one1 = (s, g, K, C, G, seed) => {   // s: ばねの状態、g: 種類ごとの値、K・C・G: 速さ・止まりやすさ・大きさ
+      if (forcedSway !== null) { s.phi = s.phi2 = forcedSway; s.by = q.has('swayBy') ? +q.get('swayBy') : 0; return; }
+      // 振り向きのぶん: 前と同じ「頭の横位置の目安」に入っていた分（150px）を引いて、その髪の前後の位置に応じた分に置き換える
+      const yv = yawV * (g.z * g.turn - 150 / R0) * tune.turn * USER.sway;
+      const dyv = yv - s.yv; s.yv = yv;
+      s.ys += (yv - s.ys) * (1 - Math.exp(-dt * 14));                 // ならした速さ（流れる量に使う）
+      const flow = clamp(s.ys * 0.00022 * g.drag * tune.sway * USER.sway / 1.5, -0.16, 0.16);
+      const rest = -roll * g.grav - flow + 0.006 * Math.sin(time * 0.0011 + seed) * (ST.idle ? 1 : 0);
+      s.w -= ((dv + dyv) * G * tune.sway * USER.sway) / 900;
+      s.wy -= (dvy * G * tune.sway * USER.sway) / 1500;
+      for (let i = 0; i < steps; i++) {
+        s.w += (-K * (s.phi - rest) - C * s.w) * h;
+        s.phi += s.w * h;
+        if (s.clump) {
+          s.w2 += (-K * 0.75 * (s.phi2 - s.phi * 1.35) - C * 0.55 * s.w2) * h;  // 房モデル: 張りのある追従と小気味よい揺れ戻り
+        } else {
+          s.w2 += (-K * 0.55 * (s.phi2 - s.phi * 1.7) - C * 0.45 * s.w2) * h;   // 毛先: 根元を追いかけ、行きすぎて戻る
+        }
+        s.phi2 += s.w2 * h;
+        s.wy += (-K * 1.3 * s.by - C * 0.5 * s.wy) * h;                         // 上下のはずみ
+        s.by += s.wy * h;
+      }
+      s.phi = clamp(s.phi, -0.4, 0.4);
+      s.phi2 = clamp(s.phi2, -0.7, 0.7);
+      s.by = clamp(s.by, -0.09, 0.09);
+    };
+    for (const key in SWAY) { const s = SWAY[key]; one1(s, s, s.k, s.c, s.gain, s.seed); }
+    const sv = tune.strand;
+    for (const s of SWAY_INST) {
+      const g = s.g, v = s.field ? sv * 0.5 : sv;          // 毛束の「流れ」のばね（左・まん中・右）は、違いを小さくする
+      // 毛束の流れは、止まりやすさを 0.78 倍にして、揺れ戻りを少し残す（ねらい: 顔の横の髪は、約 0.6 秒の周期で 1.5〜2 回揺れて止まる）
+      one1(s, g, g.k * (1 + 0.16 * s.vk * v), g.c * (s.field ? 0.78 : 1) * (1 + 0.16 * s.vc * v), g.gain * (1 + 0.14 * s.vg * v), g.seed + s.ds * sv);
+    }
+    env.stepLockChildren(dt);
+  }
+  return { EXPR_TEST, SWAY, SWAY_INST, TAU, YAW_TEST, forcedSway, smoother, stepSway, swayByLayer, swayInst, swaySpread };
+}
