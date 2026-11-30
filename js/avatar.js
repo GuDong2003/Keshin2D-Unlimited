@@ -2674,7 +2674,12 @@ function trackCamera(time) {
   target.gazeY = clamp((((b.eyeLookDownLeft || 0) + (b.eyeLookDownRight || 0)) - ((b.eyeLookUpLeft || 0) + (b.eyeLookUpRight || 0))) * 0.7, -1, 1);
   target.browY = clamp((b.browInnerUp || 0) * 1.4 - ((b.browDownLeft || 0) + (b.browDownRight || 0)) * 0.8, -1, 1);
   target.browAngle = clamp(((b.browDownLeft || 0) + (b.browDownRight || 0)) * 0.9 - (b.browInnerUp || 0) * 0.8, -1, 1);
-  if (!micOn) target.mouthOpen = clamp((b.jawOpen || 0) * 1.6, 0, 1);
+  // model.camMouth（書かなければ前と同じ: 倍率 1.6・上限 1）: {"dead": この開きまでは閉じたまま, "gain": 倍率, "max": 上限}。
+  // ふつうに話しただけで、いちばん大きく開いた口（laugh）まで開いて、かわいくなかった（usagi）
+  if (!micOn) {
+    const j = b.jawOpen || 0, CM = model.camMouth && typeof model.camMouth === 'object' ? model.camMouth : null;
+    target.mouthOpen = CM ? clamp(Math.max(0, j - (CM.dead || 0)) * (typeof CM.gain === 'number' ? CM.gain : 1.6), 0, typeof CM.max === 'number' ? CM.max : 1) : clamp(j * 1.6, 0, 1);
+  }
   target.mouthForm = clamp(smile * 1.3 - ((b.mouthFrownLeft || 0) + (b.mouthFrownRight || 0)) * 0.7, -1, 1);
   target.mouthWidth = clamp(1 - (b.mouthPucker || 0) * 0.6 + smile * 0.15, 0.4, 1.3);
 }

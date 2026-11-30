@@ -360,26 +360,121 @@ if KEY_DIR and os.path.isfile(os.path.join(KEY_DIR, "eye.json")) and os.path.isf
             rows_.append(r_)
         os.makedirs(os.path.join(os.environ["EXTRAS_DIR"], "_check"), exist_ok=True)
         cv2.imwrite(os.path.join(os.environ["EXTRAS_DIR"], "_check", "key_eye_clean.png"), np.clip(np.vstack(rows_), 0, 255).astype(np.uint8))
+def mouth_no_teeth_(v_):
+    """char.json の key_mouth_no_teeth: true（書かなければ、しない = 前と同じ）: 開いた口のキーの絵の、白い歯（と、歯の下の仕切りの線）を、
+    口の中の色で塗りつぶす。唇の輪郭線（暗い線）は、そのまま。口の中が、ほとんど歯のキー（i・grin）は、上を口の奥の色、下を舌の色のぼかしにする。
+    歯が見えないほうが、かわいい（usagi）。返す: 塗った絵（歯が無ければ、もとの絵そのもの）"""
+    cfg_ = CHAR.get("key_mouth_no_teeth")
+    cfg_ = cfg_ if isinstance(cfg_, dict) else {}
+    b_, g_, r_ = [v_[..., c].astype(np.float32) for c in range(3)]
+    a_ = v_[..., 3]
+    op_ = (a_ > 128).astype(np.uint8)
+    if not op_.any():
+        return v_
+    lum_ = 0.114 * b_ + 0.587 * g_ + 0.299 * r_
+    # 唇の輪郭線の芯: 暗い所のうち、口の外のふちから outline_w 画素以内（歯の下の仕切りの線は、内側にあるので、塗りつぶす側）
+    dist_ = cv2.distanceTransform(op_, cv2.DIST_L2, 5)
+    line_ = (lum_ < float(cfg_.get("line_lum", 120))) & (op_ > 0) & (dist_ <= float(cfg_.get("outline_w", 10)))
+    interior_ = (cv2.erode(op_, ell(5)) > 0) & ~line_
+    mx_, mn_ = np.maximum(np.maximum(b_, g_), r_), np.minimum(np.minimum(b_, g_), r_)
+    teeth_ = interior_ & (mn_ > 180) & (mx_ - mn_ < 48)
+    # 大きな塊だけを歯にする（舌の明るい光の小さな点まで歯にすると、舌に暗いしみができた）
+    nT_, lT_, sT_, _ = cv2.connectedComponentsWithStats(teeth_.astype(np.uint8), connectivity=8)
+    if nT_ < 2:
+        return v_
+    amax_ = sT_[1:, cv2.CC_STAT_AREA].max()
+    teeth_ = np.isin(lT_, [k for k in range(1, nT_) if sT_[k, cv2.CC_STAT_AREA] >= 0.12 * amax_])
+    if teeth_.sum() < 30:
+        return v_
+    # 歯を、下へ多めにふくらませる（歯の下の仕切りの線と、そのふちのにじみまで、塗りつぶす）
+    gd_ = int(cfg_.get("grow_down", 12))
+    k_ = np.ones((gd_ + 4, 7), np.uint8)                       # 下へ gd_ 画素、上へ 3 画素（cv2.dilate は、基準点の反対側へ広がる）
+    rep_ = fill_holes((cv2.dilate(teeth_.astype(np.uint8), k_, anchor=(3, gd_)) > 0) & interior_) & interior_
+    ys_ = np.where(interior_.any(1))[0]
+    ytop_, ybot_ = ys_.min(), ys_.max()
+    inner_src_ = interior_ & ~rep_ & (np.arange(v_.shape[0])[:, None] < ytop_ + (ybot_ - ytop_) * 0.5) & (lum_ < 200)
+    inner_ = np.median(v_[..., :3][inner_src_].astype(np.float32), axis=0) if inner_src_.sum() > 30 else np.array(cfg_.get("inner_rgb", [204, 78, 108])[::-1], np.float32)
+    tongue_ = np.array(cfg_.get("tongue_rgb", [250, 155, 175])[::-1], np.float32)
+    out_ = v_.copy().astype(np.float32)
+    if teeth_.sum() / max(1.0, float(interior_.sum())) > 0.45:
+        # ほとんど歯の口: 中の全部を、上の口の奥の色から、下の 35% で舌の色へ
+        fillm_ = interior_ | rep_
+        t_ = np.clip((np.arange(v_.shape[0], dtype=np.float32)[:, None] - (ytop_ + 0.55 * (ybot_ - ytop_))) / max(1.0, 0.35 * (ybot_ - ytop_)), 0, 1)
+        col_ = inner_[None, None, :] * (1 - t_[..., None]) + tongue_[None, None, :] * t_[..., None]
+    else:
+        fillm_ = rep_
+        # 上唇のすぐ下は、少しだけ暗く（奥行き）
+        t_ = np.clip((np.arange(v_.shape[0], dtype=np.float32)[:, None] - ytop_) / max(1.0, 0.25 * (ybot_ - ytop_)), 0, 1)
+        col_ = inner_[None, None, :] * (0.94 + 0.06 * t_[..., None])
+    w_ = cv2.GaussianBlur(fillm_.astype(np.float32), (0, 0), 1.5) * interior_
+    out_[..., :3] = out_[..., :3] * (1 - w_[..., None]) + col_ * w_[..., None]
+    return np.clip(out_, 0, 255).astype(v_.dtype)
+
+
 if KEY_DIR and os.path.isfile(os.path.join(KEY_DIR, "mouth.json")):
     KEY_MOUTH = json.load(open(os.path.join(KEY_DIR, "mouth.json")))
     mb2_ = KEY_MOUTH["box"]
-    # char.json の key_mouth_scale: {"キーの名前": 横の倍率}（書かなければ 1 = 前と同じ）。そのキーの絵と線を、口のまん中を軸に、横へ縮める・広げる。
+    # char.json の key_mouth_scale: {"キーの名前": 横の倍率 か [横, 縦]}（書かなければ 1 = 前と同じ）。そのキーの絵と線を、口のまん中を軸に、横へ縮める・広げる。
     # 描かせたシートの「閉じた口」（closed）が、基準画像の口より幅広く描かれたときに使う（fidscale.py の口の拡大で、幅を比べて決める）。
-    # 高さは変えない（口の位置を動かさない）。開いた口の大きさは、画面の「母音の口の大きさ」（keyMouthShapes）で決める
+    # 数 1 つなら、高さは変えない（口の位置を動かさない）。[横, 縦] の縦は、そのキーの上唇の高さ（U の平均）を軸に縮める（上唇の位置は動かない。
+    # 開いた口が大きすぎるキャラで、口を小さくする）。開いた口の大きさは、画面の「母音の口の大きさ」（keyMouthShapes）でも決められる
+    # char.json の key_mouth_alias: {"キーの名前": "使う絵のキーの名前"}（書かなければ、そのキー自身 = 前と同じ）。そのキーの絵と線に、別のキーの絵と線を使う
+    #（口角が外へはねた a・laugh・i の代わりに、口角が丸い e・small を使う。倍率 key_mouth_scale は、もとのキーの名前のものを使う）
+    def km_src(nm_):
+        s_ = (CHAR.get("key_mouth_alias") or {}).get(nm_, nm_)
+        return s_ if s_ in KEY_MOUTH["keys"] else nm_
+
     def key_mouth_box(nm_):
-        sx_ = float((CHAR.get("key_mouth_scale") or {}).get(nm_, 1.0))
-        bw_ = mb2_[2] - mb2_[0]
-        if sx_ == 1.0:
-            return mb2_[0], bw_
-        k_ = KEY_MOUTH["keys"][nm_]
-        cx_ = mb2_[0] + (k_["xa"] + k_["xb"] + 1) / 2.0 * bw_ / float(KEY_MOUTH["canvas"][0])
-        nw_ = int(round(bw_ * sx_))
-        return int(round(cx_ - (cx_ - mb2_[0]) * sx_)), nw_
+        """そのキーの絵を置く (左, 上, 幅, 高さ)（3 倍の絵）"""
+        sc_ = (CHAR.get("key_mouth_scale") or {}).get(nm_, 1.0)
+        sx_, sy_ = (float(sc_[0]), float(sc_[1])) if isinstance(sc_, (list, tuple)) else (float(sc_), 1.0)
+        bw_, bh_ = mb2_[2] - mb2_[0], mb2_[3] - mb2_[1]
+        k_ = KEY_MOUTH["keys"][km_src(nm_)]
+        x0_, nw_, y0_, nh_ = mb2_[0], bw_, mb2_[1], bh_
+        if sx_ != 1.0:
+            cx_ = mb2_[0] + (k_["xa"] + k_["xb"] + 1) / 2.0 * bw_ / float(KEY_MOUTH["canvas"][0])
+            nw_ = int(round(bw_ * sx_)); x0_ = int(round(cx_ - (cx_ - mb2_[0]) * sx_))
+        if sy_ != 1.0:
+            uy_ = mb2_[1] + float(np.nanmean(np.array(k_["U"], np.float32))) * bh_ / float(KEY_MOUTH["canvas"][1])
+            nh_ = int(round(bh_ * sy_)); y0_ = int(round(uy_ - (uy_ - mb2_[1]) * sy_))
+        return x0_, y0_, nw_, nh_
+    KM_CHK_ = {}
     for nm_ in KEY_MOUTH["keys"]:
-        v_ = imread_rgba(os.path.join(KEY_DIR, "mouth_%s.png" % nm_))
+        v_ = imread_rgba(os.path.join(KEY_DIR, "mouth_%s.png" % km_src(nm_)))
+        v0_ = v_
+        if CHAR.get("key_mouth_no_teeth") and KEY_MOUTH["keys"][km_src(nm_)].get("open"):
+            v_ = mouth_no_teeth_(v_)
+        kl_ = CHAR.get("key_mouth_lighten")
+        if kl_ and KEY_MOUTH["keys"][km_src(nm_)].get("open"):
+            # char.json の key_mouth_lighten: {"lift": 0.45, "target": [R, G, B]}（書かなければ、しない = 前と同じ）。開いた口の中の、赤み〜ピンクの塗りだけを、
+            # target の色へ lift だけ寄せて、薄くする（R が 145 より大きく、R − B が 22 より大きい所。唇の紫の輪郭線は、そのまま）
+            f_ = v_[..., :3].astype(np.float32)
+            w_ = (np.clip((f_[..., 2] - 145.0) / 35.0, 0, 1) * np.clip((f_[..., 2] - f_[..., 0] - 22.0) / 25.0, 0, 1) * float(kl_.get("lift", 0.45)))[..., None]
+            tg_ = np.array(kl_.get("target", [255, 224, 232])[::-1], np.float32)[None, None, :]
+            v_ = v_.copy(); v_[..., :3] = np.clip(f_ * (1 - w_) + tg_ * w_, 0, 255).astype(v_.dtype)
+        if v_ is not v0_:
+            KM_CHK_[nm_ if km_src(nm_) == nm_ else "%s (%s)" % (nm_, km_src(nm_))] = (imread_rgba(os.path.join(KEY_DIR, "mouth_%s.png" % nm_)), v_)
         pm_ = _premult(v_[..., :3].astype(np.float32), v_[..., 3].astype(np.float32) / 255)
-        kx0_, kbw_ = key_mouth_box(nm_)
-        KEY_MOUTH_IMG[nm_] = _place(pm_, kbw_, mb2_[3] - mb2_[1], kx0_, mb2_[1])
+        kx0_, ky0_, kbw_, kbh_ = key_mouth_box(nm_)
+        KEY_MOUTH_IMG[nm_] = _place(pm_, kbw_, kbh_, kx0_, ky0_)
+    if KM_CHK_ and os.environ.get("EXTRAS_DIR"):
+        # 確認の絵: 左が歯を消す前、右があと（背景は緑。口のまわりだけ）
+        rows_ = []
+        for nm_, (b0_, b1_) in KM_CHK_.items():
+            ys_, xs_ = np.where(b0_[..., 3] > 20)
+            y0c_, y1c_, x0c_, x1c_ = max(0, ys_.min() - 12), ys_.max() + 13, max(0, xs_.min() - 12), xs_.max() + 13
+
+            def on_m_(vv):
+                c_ = vv[y0c_:y1c_, x0c_:x1c_]; al_ = c_[..., 3:4].astype(np.float32) / 255
+                return c_[..., :3].astype(np.float32) * al_ + np.array([200, 230, 200], np.float32) * (1 - al_)
+            r_ = np.clip(np.hstack([on_m_(b0_), np.full((y1c_ - y0c_, 8, 3), 255.0), on_m_(b1_)]), 0, 255).astype(np.uint8)
+            r_ = cv2.copyMakeBorder(r_, 30, 4, 0, 900 - r_.shape[1] if r_.shape[1] < 900 else 0, cv2.BORDER_CONSTANT, value=(255, 255, 255))
+            cv2.putText(r_, nm_, (6, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 220), 2)
+            rows_.append(r_)
+        wmax_ = max(r_.shape[1] for r_ in rows_)
+        rows_ = [cv2.copyMakeBorder(r_, 0, 0, 0, wmax_ - r_.shape[1], cv2.BORDER_CONSTANT, value=(255, 255, 255)) for r_ in rows_]
+        os.makedirs(os.path.join(os.environ["EXTRAS_DIR"], "_check"), exist_ok=True)
+        cv2.imwrite(os.path.join(os.environ["EXTRAS_DIR"], "_check", "key_mouth_cute.png"), np.vstack(rows_))
     print("key mouth: box %s, keys %s" % (mb2_, " ".join(KEY_MOUTH["keys"])))
 
 # ---------- 目の線のレイヤーから「肌色で上書きしているだけ」の画素を外す（閉じ目・笑い目で肌色の三角になって見えるため）
@@ -2466,18 +2561,18 @@ if KEY_EYE and KEY_EYE_IMG:
 if KEY_MOUTH and KEY_MOUTH_IMG:
     mb2_ = KEY_MOUTH["box"]; kcw_, kch_ = KEY_MOUTH["canvas"]
     syk_ = (mb2_[3] - mb2_[1]) / float(kch_)
-    kmb_ = {nm_: key_mouth_box(nm_) for nm_ in KEY_MOUTH["keys"]}            # キーごとの、左の端と幅（key_mouth_scale）
-    MODEL["keyMouth"] = {"keys": {nm_: {"xa": round(ox + S * (kmb_[nm_][0] + k_["xa"] * kmb_[nm_][1] / float(kcw_)), 1),
-                                        "xb": round(ox + S * (kmb_[nm_][0] + (k_["xb"] + 1) * kmb_[nm_][1] / float(kcw_)), 1),
-                                        "U": [round(float(oy + S * (mb2_[1] + v_ * syk_)), 1) for v_ in k_["U"]],
-                                        "Lo": [round(float(oy + S * (mb2_[1] + v_ * syk_)), 1) for v_ in k_["Lo"]], "open": bool(k_["open"])}
-                                  for nm_, k_ in KEY_MOUTH["keys"].items()}}
+    kmb_ = {nm_: key_mouth_box(nm_) for nm_ in KEY_MOUTH["keys"]}            # キーごとの、左の端・上の端・幅・高さ（key_mouth_scale）
+    MODEL["keyMouth"] = {"keys": {nm_: {"xa": round(ox + S * (kmb_[nm_][0] + k_["xa"] * kmb_[nm_][2] / float(kcw_)), 1),
+                                        "xb": round(ox + S * (kmb_[nm_][0] + (k_["xb"] + 1) * kmb_[nm_][2] / float(kcw_)), 1),
+                                        "U": [round(float(oy + S * (kmb_[nm_][1] + v_ * kmb_[nm_][3] / float(kch_))), 1) for v_ in k_["U"]],
+                                        "Lo": [round(float(oy + S * (kmb_[nm_][1] + v_ * kmb_[nm_][3] / float(kch_))), 1) for v_ in k_["Lo"]], "open": bool(k_["open"])}
+                                  for nm_, k_ in ((n_, KEY_MOUTH["keys"][km_src(n_)]) for n_ in KEY_MOUTH["keys"])}}   # key_mouth_alias: 線も、使う絵のキーのもの
 # eyeLineClip: true で、下まつげ・目尻の線・二重の線を、顔の輪郭の内側だけに描く（奥の目が輪郭をまたぐキャラ。書かなければ前と同じ）
 # diffAttach: {"涙": "eye", "汗": "eye"} のように、表情の差分を、目と同じ動きにする（目のすぐ下に描いた涙・汗の粒。書かなければ、肌の面）
 # hairWrap: 後ろの房を、形を保ったまま、頭のまわりを回る塊として動かす強さ（0〜1。エンジンの HAIR_WRAP。頭の横に大きく張り出した房があるキャラ）
 # bodyTurn3d・legCurve・hipLean・hipStatic・mouseRoll・headSpring・bodyY・legIK: 体のひねり・脚の重心・首のかしげ・頭の追いかけ方（エンジンの同じ名前の項目。書かなければ前と同じ）
 for k_ in ("browAmp", "browTint", "lashOver", "lidShadow", "expr", "exprHide", "pinAttach", "mouthKeySharp", "keyMouthShapes", "noseAxis", "hairWrap", "diffAttach", "eyeLineClip", "hatDome",
-           "bodyTurn3d", "legCurve", "hipLean", "hipStatic", "mouseRoll", "headSpring", "bodyY", "legIK", "keyEyeUnderFade"):
+           "bodyTurn3d", "legCurve", "hipLean", "hipStatic", "mouseRoll", "headSpring", "bodyY", "legIK", "keyEyeUnderFade", "camMouth"):
     if CHAR.get(k_) is not None:
         MODEL[k_] = CHAR[k_]                        # 眉の動きの大きさ、キャラごとの表情の足し・上書き。pinAttach: 髪飾りの動き（"skin" = 頭の面に沿う）
 if CHAR.get("iris_hl_split"):
