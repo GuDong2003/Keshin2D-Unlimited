@@ -99,7 +99,12 @@ def setup(o):
     for n, j in o.extra.items():
         if j.get("mirror"):
             continue                                                         # 描かせない（別の絵を左右に返して使う）
-        JOBS[n] = (j["out"], {j["ref"]["name"]: "_ref_" + n})
+        ins = {j["ref"]["name"]: "_ref_" + n}
+        if j["ref"].get("guides"):
+            ins[j["ref"]["name"] + "_guide"] = "_ref_%s_guide" % n          # 目盛りの線を引いた見本（書かなければ渡さない）
+        for xr in j.get("extra_refs") or []:
+            ins[xr["name"]] = "_xref_%s_%s" % (n, xr["name"])             # ほかの見本（もとの絵の一部など。書かなければ渡さない）
+        JOBS[n] = (j["out"], ins)
         SQUARE.add(n)
     # 決まった番号の絵に、渡す絵を足す・替える。char.json の "job_inputs": {"00": {"src": "src", "front": "front"}}
     # （指示文の中での名前: 作業フォルダの絵）。承認済みの基準画像を見本に、塗りだけ描き直させるときなどに使う
@@ -233,12 +238,39 @@ def extra_ref(o, n):
         box = [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1]
     pad = r.get("pad", 0.04)
     mx, my = int((box[2] - box[0]) * pad), int((box[3] - box[1]) * pad)
-    box = [max(0, box[0] - mx), max(0, box[1] - my), min(im.width, box[2] + mx), min(im.height, box[3] + my)]
+    if r.get("beyond"):
+        # beyond: true（書かなければ、もとの絵の範囲で切る）: 範囲が、もとの絵の外（下など）へはみ出してもよい。はみ出した所は背景の色になる
+        #（もとの絵に無い物 = 全身の脚など を、その続きとして描かせるとき）
+        box = [box[0] - mx, box[1] - my, box[2] + mx, box[3] + my]
+    else:
+        box = [max(0, box[0] - mx), max(0, box[1] - my), min(im.width, box[2] + mx), min(im.height, box[3] + my)]
     c = im.crop(tuple(box))
     bg = Image.new("RGBA", c.size, tuple(r.get("bg", [128, 128, 128])) + (255,)); bg.alpha_composite(c)
     s = float(r.get("long", 1400)) / max(c.size)
-    bg.convert("RGB").resize((int(round(c.width * s)), int(round(c.height * s))), Image.LANCZOS).save(os.path.join(o.work, "_ref_%s.png" % n))
+    ref = bg.convert("RGB").resize((int(round(c.width * s)), int(round(c.height * s))), Image.LANCZOS)
+    ref.save(os.path.join(o.work, "_ref_%s.png" % n))
     json.dump({"box": box, "scale": s, "from": r["from"]}, open(os.path.join(o.work, "_ref_%s.json" % n), "w"))
+    if r.get("guides"):
+        # guides（書かなければ作らない）: [{"y": 3 倍の絵の y, "color": [r, g, b]} か {"x": …}]。見本に、目盛りの線を引いた絵を、別に渡す
+        #（<見本の名前>_guide.png。足の裏・ひざの高さなど、描かせる物の長さを決める線）。位置合わせに使う見本（線なし）は、そのまま
+        from PIL import ImageDraw
+        g = ref.copy(); d = ImageDraw.Draw(g)
+        for ln in r["guides"]:
+            col = tuple(ln.get("color", [255, 0, 0])); w = int(ln.get("width", 3))
+            if "y" in ln:
+                y = (ln["y"] - box[1]) * s; d.line([(0, y), (g.width, y)], fill=col, width=w)
+            if "x" in ln:
+                x = (ln["x"] - box[0]) * s; d.line([(x, 0), (x, g.height)], fill=col, width=w)
+        g.save(os.path.join(o.work, "_ref_%s_guide.png" % n))
+    for xr in o.extra[n].get("extra_refs") or []:
+        # extra_refs（書かなければ無し）: [{"name": 指示文の中での名前, "file": 作業フォルダの絵, "box": [x0, y0, x1, y1]（画素）か "box_rel"（割合）,
+        #   "long": 長辺, "bg": 背景の色}]。位置合わせの見本とは別に、デザインの見本（もとの絵 src.png の脚・靴の拡大、全身）を渡す
+        xi = Image.open(os.path.join(o.work, xr["file"])).convert("RGBA")
+        xb = xr.get("box") or ([int(round(v * (xi.width if i % 2 == 0 else xi.height))) for i, v in enumerate(xr["box_rel"])] if xr.get("box_rel") else [0, 0, xi.width, xi.height])
+        xc = xi.crop(tuple(xb))
+        xbg = Image.new("RGBA", xc.size, tuple(xr.get("bg", [128, 128, 128])) + (255,)); xbg.alpha_composite(xc)
+        xs_ = float(xr.get("long", 1024)) / max(xc.size)
+        xbg.convert("RGB").resize((int(round(xc.width * xs_)), int(round(xc.height * xs_))), Image.LANCZOS).save(os.path.join(o.work, "_xref_%s_%s.png" % (n, xr["name"])))
 
 
 def alpha_report(path, check_dir):
@@ -326,6 +358,11 @@ def draw(o):
     for n in ns:
         if n in o.extra:
             extra_ref(o, n)
+    if getattr(o, "refs_only", False):
+        for n in ns:
+            print("%-3s 渡す絵: %s" % (n, "  ".join("%s.png <- %s.png" % (k, v) for k, v in JOBS[n][1].items())))
+        print("見本だけを作りました（描かせていません）: " + o.work)
+        return
     res = {"_ns": ns}
     th = [threading.Thread(target=draw_one, args=(o, exe, n, res)) for n in ns]
     for t in th: t.start()
@@ -438,6 +475,8 @@ def model(o):
     if os.path.isdir(kd) and o.conf.get("key_shapes", True):
         env["KEY_DIR"] = kd; used.append("key")
     hl = os.path.join(o.work, "hair", "locks", "hair_locks.json")          # 毛束に分けた髪（hairlocks.py の出力）があれば使う
+    if (o.conf.get("hair") or {}).get("use_layers"):
+        hl = os.path.join(o.work, "hair", "layers", "hair_locks.json")     # 重ねる層の方式の髪（hairlayers.py の出力。char.json の hair.use_layers: true のときだけ）
     if os.path.isfile(hl) and (o.conf.get("hair_locks", True)):
         env["HAIR_LOCKS"] = hl; used.append("hair_locks")
     outd = os.path.join(o.work, "model_out")
@@ -551,6 +590,7 @@ if __name__ == "__main__":
     ap.add_argument("--work", help="キャラ 1 体の作業フォルダ（英数字だけのパス）。置き場所ごと変えるのは、環境変数 KESHIN2D_WORK")
     ap.add_argument("--timeout", type=int, default=420, help="draw: 1 枚を打ち切るまでの秒数")
     ap.add_argument("--force", action="store_true", help="upscale: 拡大済みでも作り直す")
+    ap.add_argument("--refs-only", action="store_true", help="draw: 見本の絵（_ref_<番号>.png・目盛りの線・extra_refs）だけを作り、描かせない（描かせる前に見て確かめる）")
     o = ap.parse_args()
     if o.cmd == "check":
         check(o)

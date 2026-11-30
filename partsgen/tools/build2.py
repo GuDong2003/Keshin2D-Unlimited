@@ -694,6 +694,10 @@ else:
 # ---------- エンジンの座標系へ合わせる（頭頂 y=111、あご先 y=1167、顔の中心 x=1500。最初のモデル（パーツ分け済みの PSD）の座標）
 S = 1056.0 / (chin - head_top)
 OW, OH, YMAX = 3000, 2362, 2360
+# 全身（char.json の body_ymax。書かなければ 2360 = 胸の下で切る、前と同じ）: 体の絵を、この高さ（モデルの座標）まで入れる。
+# 体の動きの支点（エンジンの bodyPivot）は 2360 のまま（上半身の動きは前と同じ。それより下は、なだらかに動かなくなる）
+if CHAR.get("body_ymax"):
+    YMAX = int(CHAR["body_ymax"]); OH = YMAX + 2
 PADY = int(CHAR.get('pad_top', 0))      # 頭頂より上へはみ出すパーツ（帽子など）のための余白。レイヤーの y は負になる
 ox, oy = int(round(1500 - S * cxm)), int(round(111 - S * head_top))
 sw, sh = int(round(Ww * S)), int(round(Hh * S))
@@ -701,11 +705,12 @@ sw, sh = int(round(Ww * S)), int(round(Hh * S))
 
 def place(rgb, a):
     pm = np.dstack([rgb * a[..., None], a * 255]).astype(np.float32)
-    sm = cv2.resize(pm, (sw, sh), interpolation=cv2.INTER_AREA)
+    # もとの絵と同じ大きさの絵は、前と同じ（sw × sh）。下へはみ出す絵（全身の脚など。幅は同じで、高さだけ大きい）は、同じ倍率で縮める
+    sm = cv2.resize(pm, (sw, sh if pm.shape[0] == Hh else int(round(pm.shape[0] * sh / Hh))), interpolation=cv2.INTER_AREA)
     c = np.zeros((OH + PADY, OW, 4), np.float32)
     yo = oy + PADY
     x0, y0 = max(0, ox), max(0, yo)
-    x1, y1 = min(OW, ox + sw), min(OH + PADY, yo + sh)
+    x1, y1 = min(OW, ox + sw), min(OH + PADY, yo + sm.shape[0])
     c[y0:y1, x0:x1] = sm[y0 - yo:y1 - yo, x0 - ox:x1 - ox]
     al = c[..., 3] / 255
     return np.where(al[..., None] > 1e-4, c[..., :3] / np.maximum(al[..., None], 1e-4), 0), al
@@ -1131,6 +1136,17 @@ for env_, nm_ in (("IRIS_HEART", "ハート"), ("IRIS_STAR", "しいたけ"), ("
 #   同じ replace を持つものを、書いた順（下から上）に、置き換えるレイヤーの場所へ入れる。絵が 1 枚でも足りなければ、その組は置き換えない
 EXTRAS = CHAR.get("extras") or {}
 EXTRA_NAMES = set()
+
+
+def clip_x_(a_, e_):
+    """extras.layers の "clip_x": [x0, x1]（3 倍の絵の x。書かなければ切らない = 前と同じ）: その範囲の外を透明にする。
+    1 枚に描かせた両脚を、体のまん中の線で、左右別々のレイヤー（脚左・脚右）に分ける。右だけ、左を返した絵（"mirror"）から取れば、左右対称になる"""
+    cx_ = e_.get("clip_x")
+    if not cx_:
+        return a_
+    a_ = a_.copy(); a_[:, :max(0, int(cx_[0]))] = 0; a_[:, max(0, int(cx_[1])):] = 0
+    return a_
+
 if os.environ.get("EXTRAS_DIR"):
     groups = {}
     for e_ in EXTRAS.get("layers", []):
@@ -1155,6 +1171,7 @@ if os.environ.get("EXTRAS_DIR"):
         for e_, f_ in zip(es_, files_):
             r_, a_ = load(f_)
             a_[a_ < 0.03] = 0
+            a_ = clip_x_(a_, e_)
             if rep_ == "シャツ":
                 r_, a_ = cut_neck_slivers(r_, a_, e_["name"])  # 体を描き直させた絵にも、首の線の切れ端が写って残る（char.json の neck_clean）
             new_.append((e_["name"], e_.get("path", path_), (r_, a_), False))
@@ -1175,6 +1192,7 @@ if os.environ.get("EXTRAS_DIR"):
         i_ = names_.index(e_["after"])
         r_, a_ = load(f_)
         a_[a_ < 0.03] = 0
+        a_ = clip_x_(a_, e_)
         for c_ in e_.get("cut_from", []):
             if c_ in names_ and spec[names_.index(c_)][2] is not None:
                 j_ = names_.index(c_)
@@ -1292,6 +1310,227 @@ def place_sparse(sp):
     al = sm[..., 3] / 255
     return np.where(al[..., None] > 1e-4, sm[..., :3] / np.maximum(al[..., None], 1e-4), 0), al, ix0, iy0
 
+
+# ---------- 胴を、腕の下へ延ばす（char.json の underlay。書かなければ何もしない）
+#   [{"layer": "胴", "under": ["腕左", "腕右"], "reach": 0.5}]: 行ごとに、胴の外のふちから、腕の内側のふちから腕の幅の reach（書かなければ 0.5 = まん中）の所まで、胴の色（ふちの少し内側の色）を横へ延ばす。
+#   腕を揺らして、胴から離れたとき、脇のすき間に、背景ではなく服の色が見える（腕の外側までは延ばさない。腕が内へ振れたとき、はみ出さない）
+for ul_ in (CHAR.get("underlay") or []):
+    names_ = [n_ for n_, *_ in spec]
+    if ul_["layer"] not in names_ or spec[names_.index(ul_["layer"])][2] is None:
+        print("underlay: %s はありません" % ul_["layer"]); continue
+    i_ = names_.index(ul_["layer"]); r0_, a0_ = spec[i_][2]; r0_ = r0_.copy(); a0_ = a0_.copy()
+    to_ = a0_ > 0.5
+    txs_ = np.where(to_.any(0))[0]; tcx_ = (txs_.min() + txs_.max()) / 2.0
+    n_fill_ = 0
+    for an_ in ul_.get("under", []):
+        if an_ not in names_ or spec[names_.index(an_)][2] is None:
+            continue
+        aa_ = spec[names_.index(an_)][2][1][:a0_.shape[0]] > 0.5
+        axs_ = np.where(aa_.any(0))[0]
+        left_ = (axs_.min() + axs_.max()) / 2.0 < tcx_
+        # max_gap（書かなければ、全部の行）: 胴の外のふちと、腕の内側のふちが、この画素より離れている行は延ばさない
+        #（脇より下の、もとから背景が見えている行まで延ばすと、腕が振れたとき、腰の横に、胴の色の板が飛び出した）。
+        # max_ext: 延ばす長さの上限（画素）。y_max: この高さ（3 倍の絵の y）より下の行は延ばさない（腰のベルトの横。腕が振れると、ベルトの色の板と、
+        # ブラウスのすその線が、横縞になって見えた）。fade: 延ばす行のいちばん下から、この画素だけ上へ向けて、延ばす長さをすぼめる（横にすぱっと切れない）
+        gap_ = ul_.get("max_gap"); ext_ = ul_.get("max_ext"); fade_ = int(ul_.get("fade", 0)); ymax_ = ul_.get("y_max")
+        rows_ = []
+        for y_ in np.where(aa_.any(1) & to_.any(1))[0]:
+            if ymax_ is not None and y_ > ymax_:
+                continue
+            xa_ = np.where(aa_[y_])[0]; xt_ = np.where(to_[y_])[0]
+            if gap_ is not None and (xt_.min() - xa_.max() if left_ else xa_.min() - xt_.max()) > gap_:
+                continue
+            if left_:
+                edge_ = xt_.min(); mid_ = int(xa_.max() - float(ul_.get("reach", 0.5)) * (xa_.max() - xa_.min())); src_ = min(edge_ + int(ul_.get("inset", 14)), xt_.max())
+            else:
+                edge_ = xt_.max(); mid_ = int(xa_.min() + float(ul_.get("reach", 0.5)) * (xa_.max() - xa_.min())); src_ = max(edge_ - int(ul_.get("inset", 14)), xt_.min())
+            rows_.append((y_, edge_, mid_, src_))
+        ylast_ = rows_[-1][0] if rows_ else 0
+        for y_, edge_, mid_, src_ in rows_:
+            n_ = (edge_ - mid_) if left_ else (mid_ - edge_ - 1)
+            if ext_ is not None:
+                n_ = min(n_, int(ext_))
+            if fade_ > 0 and y_ > ylast_ - fade_:
+                n_ = int(n_ * (ylast_ - y_) / float(fade_))
+            if n_ <= 0:
+                continue
+            if left_:
+                r0_[y_, edge_ - n_:edge_] = r0_[y_, src_]; a0_[y_, edge_ - n_:edge_] = 1.0
+            else:
+                r0_[y_, edge_ + 1:edge_ + 1 + n_] = r0_[y_, src_]; a0_[y_, edge_ + 1:edge_ + 1 + n_] = 1.0
+            n_fill_ += n_
+    r0_ = np.where((a0_ > 0.5)[..., None] & ~to_[..., None], cv2.GaussianBlur(r0_, (0, 0), 2.0), r0_)
+    if ul_.get("as_layer"):
+        # as_layer: 名前（書かなければ、胴そのものを延ばす）: 延ばした所だけを、別のレイヤーにして、腕のすぐ下へ入れる
+        #（腕が胴の後ろにあるとき。胴そのものを延ばすと、延ばした所が、腕の上にかぶさる）
+        add_ = (a0_ > 0.5) & ~to_
+        arms_ = [names_.index(an_) for an_ in ul_.get("under", []) if an_ in names_]
+        spec.insert(min(arms_) if arms_ else i_, (ul_["as_layer"], spec[i_][1], (r0_, add_.astype(np.float32)), False))
+    else:
+        spec[i_] = spec[i_][:2] + ((r0_, a0_),) + spec[i_][3:]
+    print("underlay: %s を、%s の下へ延ばした（%d 画素）" % (ul_["layer"], "・".join(ul_.get("under", [])), n_fill_))
+
+# ---------- レイヤーから、揺らす物を切り分ける（char.json の split。書かなければ、何もしない = 前と同じ）
+#   [{"name": 新しいレイヤーの名前, "from": [取り出すレイヤー名…（下から上の順）], "poly": [[x, y], …]（3 倍の絵の座標。その物の、隠れた所も含めた外形）,
+#     "cover": [[[x, y], …], …]（その物の手前にある物 = 袖・手など。from の上のレイヤーに残す）, "under": このレイヤーのすぐ下へ入れる}]
+#   poly の中で、輪郭線で区切られた塗りの領域のうち、肌の色でない領域（スカートの青・ペチコートの白）と、それに接する輪郭線を取り出す
+#   （太ももの肌は、残る）。cover の下に隠れていた所は、まわりの色で埋める（揺れてずれても、穴が見えない）。
+#   取り出した所は、from のレイヤーから消す。脚の太ももの上の端は、上へ少し延ばす（すそが揺れても、切り口が見えない）
+for sp_ in (CHAR.get("split") or []):
+    names_ = [n_ for n_, *_ in spec]
+    srcs_ = [n_ for n_ in sp_["from"] if n_ in names_ and spec[names_.index(n_)][2] is not None]
+    if not srcs_ or (sp_.get("under") or sp_.get("over")) not in names_:
+        print("split: %s は作りません（レイヤーがありません）" % sp_["name"]); continue
+    Hs_ = max(spec[names_.index(n_)][2][1].shape[0] for n_ in srcs_)
+    crgb_ = np.zeros((Hs_, Ww, 3), np.float32); ca_ = np.zeros((Hs_, Ww), np.float32)
+    for n_ in srcs_:                                                        # 下から上へ重ねる
+        r0_, a0_ = spec[names_.index(n_)][2]
+        h0_ = a0_.shape[0]
+        crgb_[:h0_] = crgb_[:h0_] * (1 - a0_[..., None]) + r0_ * a0_[..., None]
+        ca_[:h0_] = ca_[:h0_] + a0_ * (1 - ca_[:h0_])
+    S_ = np.zeros((Hs_, Ww), np.uint8); cv2.fillPoly(S_, [np.int32(np.round(np.array(sp_["poly"], np.float32)))], 1)
+    O_ = np.zeros((Hs_, Ww), np.uint8); OS_ = np.zeros((Hs_, Ww), np.uint8)
+    for c_ in sp_.get("cover", []):
+        # 多角形（青くない所 = 袖の白・手の肌を手前に残す）か、{"poly": 多角形, "only": "skin"}（肌の色の所だけ = 手。下のペチコートの白は、取り出す側）
+        if isinstance(c_, dict):
+            cv2.fillPoly(OS_ if c_.get("only") == "skin" else O_, [np.int32(np.round(np.array(c_["poly"], np.float32)))], 1)
+        else:
+            cv2.fillPoly(O_, [np.int32(np.round(np.array(c_, np.float32)))], 1)
+    op_ = ca_ > 0.5
+    lum_ = crgb_ @ np.array([0.114, 0.587, 0.299], np.float32)               # BGR
+    dark_ = op_ & (lum_ < np.percentile(lum_[op_ & (S_ > 0)], 5) + 35)
+    dark_ = cv2.dilate(dark_.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+    n__, lab_ = cv2.connectedComponents((op_ & ~dark_ & ((S_ > 0) | (O_ > 0) | (OS_ > 0))).astype(np.uint8), connectivity=4)
+    keepr_ = np.zeros((Hs_, Ww), bool); nonb_ = np.zeros((Hs_, Ww), bool); skin__ = np.zeros((Hs_, Ww), bool); skinbig_ = np.zeros((Hs_, Ww), bool)
+    for j_ in range(1, n__):
+        m_ = lab_ == j_
+        b_, g_, r_ = [float(crgb_[..., k_][m_].mean()) for k_ in range(3)]
+        if sp_.get("color") == "blue":
+            if b_ - r_ > 40 or (sp_.get("white") and min(b_, g_, r_) > 200):   # 青（リボン）。white: true なら、白い所（まん中の飾り）も
+                keepr_ |= m_
+            else:
+                skin__ |= m_
+            continue
+        if not (r_ - b_ > 12):                                              # 肌（赤みのある色）でない
+            keepr_ |= m_
+        else:
+            skin__ |= m_
+            if m_.sum() >= 300:
+                skinbig_ |= m_
+        if not (b_ - r_ > 40):                                              # 青くない（袖の白・手の肌）
+            nonb_ |= m_
+    # cover: 多角形の中の、青くない領域（袖・手）と、それに接する輪郭線。スカートの青は、cover の多角形の中でも取り出す
+    cov_ = (O_ > 0) & (nonb_ | (dark_ & (cv2.dilate(nonb_.astype(np.uint8), ell(21)) > 0)))
+    cov_ |= (OS_ > 0) & (skin__ | (dark_ & (cv2.dilate(skin__.astype(np.uint8), ell(13)) > 0)))
+    line_ = dark_ & (cv2.dilate(keepr_.astype(np.uint8), ell(21)) > 0) & (S_ > 0)
+    keep_ = (keepr_ | line_) & (S_ > 0) & ~cov_
+    # ふちの画素（半透明・輪郭線の外側の 1 画素の縁）も、一緒に取り出す（残すと、揺れたとき、もとの所に薄い線が残る）。肌の大きな領域（太もも）は残す
+    keep_ |= (cv2.dilate(keep_.astype(np.uint8), ell(17)) > 0) & (ca_ > 0) & (S_ > 0) & ~cov_ & ~(cv2.dilate(skinbig_.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0)
+    if os.environ.get("EXTRAS_DIR"):
+        # 確認用: 取り出す所（赤）・手前に残す所（青）・外形（黄の線）を、もとの絵に重ねた絵（作業フォルダの _check/split_<番号>.png）
+        vis_ = np.clip(crgb_ * ca_[..., None] + 255 * (1 - ca_[..., None]), 0, 255).astype(np.uint8)
+        vis_[keep_] = (vis_[keep_] * 0.5 + np.array([0, 0, 255]) * 0.5).astype(np.uint8)
+        vis_[cov_] = (vis_[cov_] * 0.5 + np.array([255, 0, 0]) * 0.5).astype(np.uint8)
+        cv2.polylines(vis_, [np.int32(np.round(np.array(sp_["poly"], np.float32)))], True, (0, 220, 255), 6)
+        os.makedirs(os.path.join(os.environ["EXTRAS_DIR"], "_check"), exist_ok=True)
+        cv2.imwrite(os.path.join(os.environ["EXTRAS_DIR"], "_check", "split_%d.png" % (CHAR.get("split") or []).index(sp_)), cv2.resize(vis_, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA))
+    # 取り出した絵
+    sk_rgb_ = crgb_.copy(); sk_a_ = ca_ * keep_
+    # cover の下（袖・手の下）に隠れていた所を、まわりの色で埋める
+    # 埋めるのは、その物の本当の外形（fill_poly。書かなければ poly）の中だけ。poly を、ふちの線を拾うために広く取っても、手の外まで埋めない
+    SF_ = S_
+    if sp_.get("fill_poly"):
+        SF_ = np.zeros((Hs_, Ww), np.uint8); cv2.fillPoly(SF_, [np.int32(np.round(np.array(sp_["fill_poly"], np.float32)))], 1)
+    fill_ = (SF_ > 0) & cov_
+    if fill_.any():
+        ys_, xs_ = np.where(fill_ | keep_)
+        y0_, y1_, x0_, x1_ = ys_.min(), ys_.max() + 1, xs_.min(), xs_.max() + 1
+        sub_ = np.clip(sk_rgb_[y0_:y1_, x0_:x1_] * keep_[y0_:y1_, x0_:x1_, None], 0, 255).astype(np.uint8)
+        msk_ = ((~keep_[y0_:y1_, x0_:x1_]) & fill_[y0_:y1_, x0_:x1_]).astype(np.uint8)
+        sm_ = 0.25
+        small_ = cv2.resize(sub_, None, fx=sm_, fy=sm_, interpolation=cv2.INTER_AREA)
+        # 埋める色は、取り出した所（keep）の色からだけ取る（keep の外は黒なので、そこも埋める側に入れる）
+        kp_ = cv2.resize(keep_[y0_:y1_, x0_:x1_].astype(np.uint8), (small_.shape[1], small_.shape[0]), interpolation=cv2.INTER_AREA)
+        smsk_ = (cv2.erode(kp_, np.ones((3, 3), np.uint8)) == 0).astype(np.uint8)
+        inp_ = cv2.inpaint(small_, smsk_, 6, cv2.INPAINT_TELEA)
+        inp_ = cv2.resize(inp_, (x1_ - x0_, y1_ - y0_), interpolation=cv2.INTER_LINEAR).astype(np.float32)
+        mm_ = msk_ > 0
+        sk_rgb_[y0_:y1_, x0_:x1_][mm_] = inp_[mm_]
+        sk_a_[y0_:y1_, x0_:x1_][mm_] = 1.0
+        # 埋めた所の外のふち（外形の多角形の辺）に、輪郭線を引く（揺れて袖の下から出たとき、線の無い面に見えないように）
+        edge_ = (SF_ > 0) & ~(cv2.erode(SF_, ell(9)) > 0) & fill_
+        if edge_.any():
+            lc_ = np.median(crgb_[dark_ & keep_], axis=0) if (dark_ & keep_).any() else np.array([120, 60, 80], np.float32)
+            sk_rgb_[edge_] = lc_; sk_a_[edge_] = 1.0
+    # from のレイヤーから消す。脚（肌の色の所）は、上の端を、取り出した所の下へ延ばす
+    for n_ in srcs_:
+        i_ = names_.index(n_)
+        r0_, a0_ = spec[i_][2]
+        h0_ = a0_.shape[0]
+        a1_ = a0_ * (1 - keep_[:h0_])
+        if n_ in (sp_.get("clear") or []):
+            # clear: [レイヤー名]（書かなければ消さない）: そのレイヤーでは、外形の中を、手前に残す所（cover）のほかは、全部消す
+            #（取り出した物の輪郭線の消し残りが、揺れたとき、もとの所に薄い線で残らないように）
+            a1_ = a1_ * (1 - ((S_[:h0_] > 0) & ~cov_[:h0_]))
+        if sp_.get("fill_src"):
+            # fill_src: true（書かなければ、取り出した所は透明になる）: 取り出した所を、まわりの色で埋めて、不透明なまま残す
+            # （胸・袖のリボンなど、下に服がある物。揺れてずれたとき、穴ではなく服の色が見える）
+            hole_ = (cv2.dilate(keep_[:h0_].astype(np.uint8), ell(5)) > 0) & (a0_ > 0.5)
+            if hole_.any():
+                ys_, xs_ = np.where(hole_)
+                y0_, y1_, x0_, x1_ = max(0, ys_.min() - 30), min(h0_, ys_.max() + 30), max(0, xs_.min() - 30), min(Ww, xs_.max() + 30)
+                sub8_ = np.clip(r0_[y0_:y1_, x0_:x1_], 0, 255).astype(np.uint8)
+                # 色を取るのは、服の明るい所だけ（輪郭線・影の濃い色を延ばすと、しみに見える）
+                lm_ = r0_[y0_:y1_, x0_:x1_] @ np.array([0.114, 0.587, 0.299], np.float32)
+                okc_ = (a0_[y0_:y1_, x0_:x1_] > 0.5) & ~hole_[y0_:y1_, x0_:x1_]
+                thr_ = np.percentile(lm_[okc_], 40) if okc_.any() else 0
+                bad_ = (hole_[y0_:y1_, x0_:x1_] | (a0_[y0_:y1_, x0_:x1_] <= 0.5) | (lm_ < thr_)).astype(np.uint8)
+                bad_ = (cv2.dilate(bad_, np.ones((3, 3), np.uint8)) | hole_[y0_:y1_, x0_:x1_]).astype(np.uint8)
+                f_ = 0.5
+                sm8_ = cv2.resize(sub8_, None, fx=f_, fy=f_, interpolation=cv2.INTER_AREA)
+                smb_ = (cv2.resize(bad_, (sm8_.shape[1], sm8_.shape[0]), interpolation=cv2.INTER_NEAREST) > 0).astype(np.uint8)
+                inp_ = cv2.resize(cv2.inpaint(sm8_, smb_, 9, cv2.INPAINT_TELEA), (x1_ - x0_, y1_ - y0_), interpolation=cv2.INTER_LINEAR).astype(np.float32)
+                mm_ = hole_[y0_:y1_, x0_:x1_]
+                r0_ = r0_.copy(); r0_[y0_:y1_, x0_:x1_][mm_] = inp_[mm_]
+                a1_ = a0_.copy()
+        if sp_.get("extend") == n_:
+            # 太もも: 取り出した所の中で、すぐ下に肌がある列だけ、肌の色を上へ延ばす（extend_px 画素まで。書かなければ 80）
+            skin_ = (a0_ > 0.5) & ~keep_[:h0_] & (r0_[..., 2] - r0_[..., 0] > 12)
+            ext_ = np.zeros_like(skin_)
+            for d_ in range(1, int(sp_.get("extend_px", 80)) + 1):
+                ext_[:-d_] |= skin_[d_:] & keep_[:h0_ - d_]
+            ext_ &= keep_[:h0_]
+            # 太ももの上の端に残る、取り出した物（ペチコート）の輪郭線も、肌の色で塗る（すそが浮いたとき、太ももを横切る線に見えた）
+            lm0_ = r0_ @ np.array([0.114, 0.587, 0.299], np.float32)
+            near_ = (cv2.dilate(skin_.astype(np.uint8), ell(15)) > 0) & ~skin_ & (a0_ > 0.3) & (S_[:h0_] > 0) & ~cov_[:h0_]
+            ext_ |= near_ & (lm0_ < np.percentile(lm0_[skin_], 20)) if skin_.any() else near_
+            if ext_.any():
+                sub8_ = np.clip(r0_, 0, 255).astype(np.uint8)
+                ys_, xs_ = np.where(ext_)
+                y0_, y1_, x0_, x1_ = max(0, ys_.min() - 20), min(h0_, ys_.max() + 60), xs_.min(), xs_.max() + 1
+                # 延ばす色は、列ごとに、すぐ下の肌の上の端（すその下の影の色）を、そのまま上へ写す
+                #（まわりの肌から埋めると、すその下の影が消えて、太ももが、のっぺりした明るい肌色になった）
+                r0_ = r0_.copy()
+                skok_ = skin_ & (a1_ > 0.5) & ~ext_
+                for cx_ in np.unique(xs_):
+                    col_ = np.where(ext_[:, cx_])[0]
+                    below_ = np.where(skok_[col_.max():, cx_])[0]
+                    if not len(below_):
+                        continue
+                    ys0_ = col_.max() + below_[0]
+                    src_ = r0_[min(h0_ - 1, ys0_ + 6), cx_].copy()
+                    r0_[col_, cx_] = src_
+                    a1_[col_, cx_] = 1.0
+                r0_[y0_:y1_, x0_:x1_] = np.where(ext_[y0_:y1_, x0_:x1_, None], cv2.GaussianBlur(r0_[y0_:y1_, x0_:x1_], (0, 0), 1.5), r0_[y0_:y1_, x0_:x1_])
+        spec[i_] = spec[i_][:2] + ((r0_, a1_),) + spec[i_][3:]
+    if sp_.get("drop"):
+        # drop: true（書かなければ、取り出した物を、レイヤーにする）: 取り出した物は捨てる（from のレイヤーから消すだけ。
+        # 別に描かせたパーツ = スカートなど があるとき、脚の絵に写っていた同じ物を消す）
+        print("split: %s を %s から消した（drop）" % (sp_["name"], "・".join(srcs_)))
+        continue
+    path_ = spec[names_.index(srcs_[-1])][1]
+    spec.insert(names_.index(sp_["under"]) if sp_.get("under") else names_.index(sp_["over"]) + 1, (sp_["name"], sp_.get("path", path_), (sk_rgb_, sk_a_), False))
+    print("split: %s を %s から取り出した（%s %s）" % (sp_["name"], "・".join(srcs_), sp_.get("under") or sp_.get("over"), "のすぐ下" if sp_.get("under") else "のすぐ上"))
 
 LOCK_META = {}
 if os.environ.get("HAIR_LOCKS") and os.path.isfile(os.environ["HAIR_LOCKS"]):
@@ -1636,7 +1875,7 @@ PARAMS_DEF = CHAR.get("params", {"mouthForm": -0.1, "mouthWidth": 0.85})     # �
 MOUTH_VEC = CHAR.get("mouthVector", {"style": 2, "line": "#9a3a40", "lineWidth": 3.5, "inside": ["#c94f5e", "#d45c68"], "tongue": "#ff8a92", "tongueLight": "#ff9aa0", "teeth": "#ffffff", "teethMax": 16})
 MODEL = {"view": CHAR["view"]} if CHAR.get("view") else {}
 MODEL["fit"] = {"s": round(float(S), 6), "ox": ox, "oy": oy}      # 3 倍の絵の座標 → モデルの座標（x' = ox + s・x）。基準画像と同じ縮尺で並べる道具（fidscale.py）が使う
-MODEL.update({"size": [OW, 6000], "yMax": YMAX, "tune": TUNE, "params": PARAMS_DEF, "neck": {"complete": bool(os.environ.get("NECKDOWN") or os.environ.get("NECK_ONLY"))}, "mouthVector": MOUTH_VEC, "layers": layers, "curves": curves})
+MODEL.update({"size": [OW, max(6000, YMAX + 200)], "yMax": YMAX, "tune": TUNE, "params": PARAMS_DEF, "neck": {"complete": bool(os.environ.get("NECKDOWN") or os.environ.get("NECK_ONLY"))}, "mouthVector": MOUTH_VEC, "layers": layers, "curves": curves})
 # 揺れ物の動かし方（エンジンの physics）。レイヤーがそろっているものだけ渡す。physics_tune は、画面の「今の調整値を書き出す」で出した値
 PHYS = []
 LAYER_NAMES_ = {l_["name"] for l_ in layers}
@@ -1686,6 +1925,11 @@ if PHYS:
     MODEL["physics"] = PHYS
 if PIN_PIECES:
     MODEL["rigidPins"] = {n_: {"anchor": c_, "follow": cover_clump_(*c_)} for n_, c_ in PIN_PIECES.items()}
+    # pin_frames（書かなければ前と同じ）: {"髪飾り1": {"surf": "side", "z": 0.28, "zx": 0.65}} のように、ピンごとの板の動かし方を足す・上書きする
+    #（頭の横に張り出したピン。頭の髪の面の端では、横を向いたときの大きさの差・奥への回り込みが弱い）
+    for n_, fv_ in (CHAR.get("pin_frames") or {}).items():
+        if n_ in MODEL["rigidPins"]:
+            MODEL["rigidPins"][n_].update(fv_)
     print("rigidPins:", {n_: v_["follow"] for n_, v_ in MODEL["rigidPins"].items()})
 # char.json の extras.pins: {"<レイヤーの名前>": {"follow": "auto", "anchor": [0.5, 0.5]}}（書かなければ前と同じ）
 #   追加で描かせた髪飾り（花など、揺らさない本体）を、留めている房に付いた固い板にする（エンジンの rigidPins。pin_split と同じ動き）。
@@ -1705,6 +1949,8 @@ if CHAR.get("talkDemo"):
     MODEL["talkDemo"] = CHAR["talkDemo"]            # 「口パクデモ」のせりふ（ひらがな）
 if CHAR.get("mouthShapes"):
     MODEL["mouthShapes"] = CHAR["mouthShapes"]      # 母音ごとの口の形（画面の「母音の口の形」で決めて書き出した値）
+if CHAR.get("body_ymax"):
+    MODEL["bodyPivot"] = 2360                       # 体の動きの支点（全身でも、上半身の動きは前と同じにする）
 if CHAR.get("eyeTune"):
     MODEL["eyeTune"] = CHAR["eyeTune"]              # 瞳の動き（ぷるん・うるみ・視線のはずみ。画面の「瞳の動き」で決めて書き出した値）
 if LOCK_META and CLUMP_:
@@ -1779,7 +2025,9 @@ if KEY_MOUTH and KEY_MOUTH_IMG:
 # eyeLineClip: true で、下まつげ・目尻の線・二重の線を、顔の輪郭の内側だけに描く（奥の目が輪郭をまたぐキャラ。書かなければ前と同じ）
 # diffAttach: {"涙": "eye", "汗": "eye"} のように、表情の差分を、目と同じ動きにする（目のすぐ下に描いた涙・汗の粒。書かなければ、肌の面）
 # hairWrap: 後ろの房を、形を保ったまま、頭のまわりを回る塊として動かす強さ（0〜1。エンジンの HAIR_WRAP。頭の横に大きく張り出した房があるキャラ）
-for k_ in ("browAmp", "browTint", "lashOver", "lidShadow", "expr", "exprHide", "pinAttach", "mouthKeySharp", "keyMouthShapes", "noseAxis", "hairWrap", "diffAttach", "eyeLineClip", "hatDome"):
+# bodyTurn3d・legCurve・hipLean・hipStatic・mouseRoll・headSpring: 体のひねり・脚の重心・首のかしげ・頭の追いかけ方（エンジンの同じ名前の項目。書かなければ前と同じ）
+for k_ in ("browAmp", "browTint", "lashOver", "lidShadow", "expr", "exprHide", "pinAttach", "mouthKeySharp", "keyMouthShapes", "noseAxis", "hairWrap", "diffAttach", "eyeLineClip", "hatDome",
+           "bodyTurn3d", "legCurve", "hipLean", "hipStatic", "mouseRoll", "headSpring"):
     if CHAR.get(k_) is not None:
         MODEL[k_] = CHAR[k_]                        # 眉の動きの大きさ、キャラごとの表情の足し・上書き。pinAttach: 髪飾りの動き（"skin" = 頭の面に沿う）
 if CHAR.get("iris_hl_split"):

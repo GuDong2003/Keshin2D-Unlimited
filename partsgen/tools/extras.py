@@ -187,6 +187,8 @@ def main():
         gen = np.asarray(Image.open(src).convert("RGBA"))
         base = Image.open(os.path.join(work, meta["from"] + "_3x.png")).convert("RGBA")
         W, H = base.size
+        # canvas_h（3 倍の絵の画素。書かなければ、もとの絵と同じ高さ）: 置く絵の高さ。もとの絵より下へはみ出す物（全身の脚など）を置くとき
+        H = max(H, int(JOBS.get(n, {}).get("canvas_h", 0)))
         x0, y0 = meta["box"][0], meta["box"][1]
         manual = JOBS.get(n, {}).get("place")
         if manual:
@@ -220,6 +222,19 @@ def main():
         res = unpremult(np.clip(placed, 0, 255))
         if JOBS.get(n, {}).get("root"):
             res = add_root(res, np.asarray(base), JOBS[n]["root"], work)
+        if JOBS.get(n, {}).get("extend_top"):
+            # extend_top: 画素（3 倍の絵。書かなければ延ばさない）。列ごとに、いちばん上の不透明な所の少し下の色を、上へ延ばす
+            #（スカートの後ろに隠れる、脚の上の端。描かせた絵の上の端が、すその下から見えないように。脚のように縦にまっすぐな物だけ）
+            # 延ばすのは、上の端がいちばん上の行から 30 画素以内の列だけ（ひざの横・靴のリボンの上など、途中から始まる列は延ばさない）
+            N = int(JOBS[n]["extend_top"]); al_ = res[..., 3]
+            cols_ = np.where((al_ > 200).any(0))[0]
+            tops_ = {int(x_): int(np.argmax(al_[:, x_] > 200)) for x_ in cols_}
+            ymin_ = min(tops_.values()) if tops_ else 0
+            for x_, y0_ in tops_.items():
+                if y0_ > ymin_ + 30:
+                    continue
+                ys_ = min(res.shape[0] - 1, y0_ + 4); top_ = max(0, y0_ - N)
+                res[top_:ys_, x_] = res[ys_, x_]
         Image.fromarray(res).save(os.path.join(work, out + "_placed.png"))
         # 確認: もとの絵・置いた絵・市松に交互に重ねた絵（ずれていると、ます目の境で線が食い違う）
         ys, xs = np.where(res[..., 3] > 8)

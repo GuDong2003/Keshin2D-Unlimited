@@ -8,6 +8,10 @@
   parts <部分>    房を、見て決める。char.json の hair.<部分>.parts（房の名前と、おおよその範囲の多角形）から、目印の絵を作る
   draw <部分>     組ごとに、「元の位置のまま、目印の房だけ」を描かせる（後ろ髪は、後頭部も）
   locks           描かせた房を切り出して、モデルに入れられる形にする（hairlocks.py）。続けて、「房」のレイヤーにまとめる（hairclumps.py）
+重ねる層の方式（char.json に hair.<部分>.layers を書いたとき。書かなければ、上の方式のまま。くわしくは hairlayers.py）:
+  guide <部分>    層ごとに、基準画像（00_base_3x.png）の範囲を切り出した見本と、描く層を薄いピンクで示した目印を作る（描かせない。先に見て確かめる）
+  draw <部分>     層を 1 つずつ描かせる（mirror の層は描かせない）。指示文は codex/hair_layer.txt
+  locks           描かせた層を置いて、hair/layers/hair_locks.json にする（hairlayers.py）。モデルに使うのは、char.json の hair.use_layers: true のとき
 前の方式の段階（細い毛束に自動で分ける。今の手順では使わない）:
   map <部分>      デザインの「毛束の塗り分け図」を描かせる
   split <部分>    デザインを、輪郭線と塗り分け図で毛束ごとの領域に分け、となり合わない束の組ごとに、目印の絵を作る（parts の代わり）
@@ -362,9 +366,79 @@ def gaps(c, part, amin=250, gmax=2):
     run_jobs(c, inplace_jobs(c, part, 'gap%d' % k, guides, GAP_TEXT))
 
 
+# ---------------------------------------------------------------- layers（重ねる層の方式。hair.<部分>.layers）
+ROLE_LAYER = {
+    ('front', 'base'): '### このパーツの役目: 頭頂の土台（揺れない）\n頭の上をおおう、髪の面の土台です。この上に、前髪・横の房が重なります。ピンクの範囲いっぱいを、つながった 1 枚の髪の面として描きます。'
+                       'うさぎの耳と髪留めは描かず、その下に隠れていた髪を、まわりと同じ絵柄で補って描きます。ピンクの範囲の下の端（前髪の裏に隠れる所）には、輪郭線を引かず、透明へやわらかく消します。輪郭線を描くのは、頭の外側（上・左右）だけです。',
+    ('back', 'base'): '### このパーツの役目: 後頭部と背中の土台（揺れない）\n頭の後ろと、首・肩の後ろをおおう、後ろ髪の土台です。この上に、後ろの房が重なります（大きく揺れても、背景の穴が開かないための土台）。'
+                      'ピンクの範囲いっぱいを、つながった 1 枚の髪の面として描きます。顔・首・服・うさぎの耳・髪留めの裏に隠れていた所も、髪で補って描きます。下の端は、肩の裏で、ゆるい波の形で自然に終わらせます。',
+    ('front', 'clump'): '### このパーツの役目: 揺れる房 1 つ（顔より手前）\n根元を支点に、1 つの房として揺れます。房の全体を、ちぎれず、つながった 1 つの形で描きます。',
+    ('back', 'clump'): '### このパーツの役目: 揺れる房 1 つ（顔と体より奥）\n根元を支点に、1 つの房として揺れます。房の全体を、ちぎれず、つながった 1 つの形で描きます。',
+}
+
+
+def layer_list(c, part):
+    sys.path.insert(0, HERE)
+    import hairlayers
+    return hairlayers, hairlayers.resolve(part, c.hair[part]['layers'])
+
+
+def layer_guides(c, part):
+    """層ごとの見本（chara）と目印（guide）。hair/grp/layer_<id>_chara.png・_guide.png と、一覧 hair/grp/_layer_guides_<部分>.png"""
+    hl, L = layer_list(c, part)
+    p = os.path.join(c.work, '00_base_3x.png')
+    if not os.path.isfile(p):
+        sys.exit('基準画像（3 倍）がありません: ' + p)
+    base = Image.open(p).convert('RGBA')
+    tiles = []; f = hl.font(24); res = {}
+    for e in L:
+        if e.get('mirror'):
+            print('%-14s 描かせない（%s を x=%s で左右に返す）' % (e['name'], e['mirror']['of'], e['mirror'].get('axis', c.hair.get('center_x'))))
+            continue
+        chara = hl.crop_base(base, e['ebox'], e['size'], c.ref_bg)
+        guide = hl.guide_image(chara, e)
+        chara.save(os.path.join(c.hd, 'grp', 'layer_%s_chara.png' % e['id'])); guide.save(os.path.join(c.hd, 'grp', 'layer_%s_guide.png' % e['id']))
+        res[e['id']] = (chara, guide)
+        t = guide.copy(); s_ = 520.0 / max(t.size); t = t.resize((int(t.width * s_), int(t.height * s_)), Image.LANCZOS)
+        tile = Image.new('RGB', (540, 600), (255, 255, 255)); tile.paste(t, ((540 - t.width) // 2, 70))
+        ImageDraw.Draw(tile).text((8, 4), '%s  (%s)\nz %s  %s  範囲 %s' % (e['name'], e['id'], e['z'], e['role'] if e['role'] == 'base' else e['g'], e['ebox']), fill=(0, 0, 0), font=f)
+        tiles.append(np.asarray(tile))
+        print('%-14s %s  描かせる大きさ %s  範囲（広げたあと） %s' % (e['name'], e['id'], e['size'], e['ebox']))
+    if tiles:
+        rows = [np.hstack(tiles[i:i + 5] + [np.full_like(tiles[0], 255)] * (5 - len(tiles[i:i + 5]))) for i in range(0, len(tiles), 5)]
+        Image.fromarray(np.vstack(rows)).save(os.path.join(c.hd, 'grp', '_layer_guides_%s.png' % part))
+        print('一覧:', os.path.join(c.hd, 'grp', '_layer_guides_%s.png' % part))
+    return L, res
+
+
+def layer_draw(c, part):
+    L, res = layer_guides(c, part)
+    jobs = []
+    for e in L:
+        if e.get('mirror'):
+            continue
+        chara, guide = res[e['id']]
+        pr = tpl('hair_layer.txt', OUT=e['id'], NAME=e['name'], W=e['size'][0], H=e['size'][1],
+                 ROLE=ROLE_LAYER[(part, 'base' if e['role'] == 'base' else 'clump')], NOTE=e.get('note') or '（とくになし）')
+        jobs.append((e['id'], pr, {'chara': chara, 'guide': guide}))
+    run_jobs(c, jobs)
+
+
+def layer_locks(c):
+    h = c.hair
+    cfg = {'out': 'layers', 'center_x': h['center_x'], 'head_r': h['head_r'], 'bangs_tip_y': h['bangs_tip_y'], 'ref_bg': list(c.ref_bg),
+           'base': os.path.join(c.work, '00_base_3x.png'), 'src': os.path.join(c.hd, 'src'),
+           'parts': {part: h[part]['layers'] for part in ('front', 'back') if part in h and h[part].get('layers')}}
+    p = os.path.join(c.hd, 'hairlayers.json')
+    json.dump(cfg, open(p, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+    sys.exit(subprocess.run([sys.executable, '-I', os.path.join(HERE, 'hairlayers.py'), p]).returncode)
+
+
 # ---------------------------------------------------------------- locks
 def locks(c):
     h = c.hair
+    if any(part in h and h[part].get('layers') for part in ('front', 'back')):
+        layer_locks(c)                              # 重ねる層の方式（hair.<部分>.layers）。前の方式の locks は使わない
     cfg = {'out': 'locks', 'center_x': h['center_x'], 'head_r': h['head_r'], 'bangs_tip_y': h['bangs_tip_y'], 'parts': {}}
     if h.get('tone_ref'):
         cfg['tone_ref'] = os.path.join(c.work, h['tone_ref'] + '_3x.png')
@@ -408,4 +482,9 @@ if __name__ == '__main__':
     if st == 'locks':
         locks(c)
     for part in parts:
+        if c.hair[part].get('layers') and st in ('guide', 'draw'):
+            (layer_guides if st == 'guide' else layer_draw)(c, part)
+            continue
+        if st == 'guide':
+            sys.exit('guide は、hair.%s.layers を書いたときだけ使えます' % part)
         {'key': key, 'design': design, 'map': hmap, 'split': split, 'parts': parts_guide, 'draw': draw, 'gaps': gaps}[st](c, part)
