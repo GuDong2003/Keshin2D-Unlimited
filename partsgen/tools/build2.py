@@ -11,7 +11,7 @@ os.makedirs(os.path.join(out, "parts"), exist_ok=True)
 # 段階ごとのファイル（partsgen/tools/build/s*.py）を、この名前の場所（globals）で、順に実行する。
 # 段階どうしは、同じ変数（spec・layers・MODEL など）を引き継ぐ。順番を変えると、出力が変わる
 STAGE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "build")
-STAGES = ["s10_setup.py", "s20_eye_parts.py", "s21_keyshape.py", "s22_eye_lines.py", "s30_head_hair.py", "s40_fit.py", "s50_face_diffs.py", "s60_extras.py", "s65_sparse.py", "s70_layer_ops.py", "s80_hair.py", "s85_layer_order.py", "s90_write.py", "s95_curves.py", "s99_model.py"]
+STAGES = ["s10_setup.py", "s20_eye_parts.py", "s21_keyshape.py", "s22_eye_lines.py", "s30_head_hair.py", "s40_fit.py", "s50_face_diffs.py", "s60_extras.py", "s65_sparse.py", "s70_layer_ops.py", "s80_hair.py", "s85_layer_ops_post.py", "s90_write.py", "s95_curves.py", "s99_model.py"]
 for st_ in STAGES:
     p_ = os.path.join(STAGE_DIR, st_)
     exec(compile(open(p_, encoding="utf-8").read(), p_, "exec"), globals())

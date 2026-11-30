@@ -80,7 +80,7 @@ for i, (name, path, src, hidden, *ex) in enumerate(spec):
         alpha_of[name] = (np.zeros((4, 4), np.float32), 1498, 1000)
         continue
     rgb, a = place(*src)
-    if name == "髪飾り" and CHAR.get("pin_split"):
+    if name == LAYER_NAMES["pin"] and CHAR.get("pin_split"):
         # 髪飾りを、ピンごとの層に分ける（char.json の pin_split: true。書かなければ前と同じ 1 枚）。エンジンが、1 本ずつ、
         # 留めている房に付いた固い板として動かす（model.json の rigidPins）。1 枚のままだと、左右のピンが 1 つの基準点で動き、髪とずれた
         m_ = cv2.dilate((a > 0.25).astype(np.uint8), ell(7))

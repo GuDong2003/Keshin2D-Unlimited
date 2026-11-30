@@ -1,0 +1,10 @@
+{
+ "_comment": "揺れ物（char.json の extras.physics）の、名前つきの初期値。揺れ物に \"preset\": \"<名前>\" と書くと、その揺れ物に書いていない項目を、ここから足す（書いた項目は、書いた値のまま）。値は usagi で決めた物。項目の意味は WORKFLOW.md の揺れ物の所",
+ "skirt_outer": {"type": "skirt", "attach": "body", "pivot": [0.5, 0.0], "gain": 1.6, "k": 36, "c": 4.6, "tip": 1.25, "max": 0.34, "vdown": 1.1, "flareMul": 0.65},
+ "skirt_petticoat": {"type": "skirt", "attach": "body", "pivot": [0.5, 0.0], "gain": 1.9, "k": 28, "c": 3.9, "tip": 1.38, "max": 0.38, "vdown": 1.5, "phaseOffset": 1.7, "rippleMul": 1.6, "flareMul": 0.45},
+ "arm_upper": {"type": "arm", "attach": "body", "gain": 0.35, "k": 75, "c": 13.5, "grav": 0.15, "max": 0.048, "k2": 0.9, "c2": 0.85, "tip": 1.2, "inMax": 0.022, "turn": 0.6, "liftY": 0.25},
+ "arm_fore": {"type": "arm", "attach": "body", "gain": 0.3, "k": 68, "c": 11.5, "k2": 0.9, "c2": 0.85, "tip": 1.15, "grav": 0.2, "max": 0.085, "inMax": 0.035, "liftY": 0.9},
+ "ribbon": {"type": "cloth", "attach": "body", "gain": 1.6, "k": 125, "c": 7.8, "k2": 0.75, "c2": 0.85, "tip": 1.18, "max": 0.22},
+ "charm": {"type": "rigid", "attach": "body", "gain": 0.6, "k": 110, "c": 8.0, "grav": 0.15, "max": 0.08},
+ "lop_ear": {"type": "sprout", "frame": {"surf": "side", "z": -0.1, "zx": 0.62, "stand": false}, "gain": 1.05, "k": 64, "c": 7.4, "squash": 1.0, "max": 0.24, "grav": 0.22, "k2": 0.95, "c2": 1.05, "tip": 1.45, "bendPow": 1.55, "flow": 0.9}
+}

@@ -25,7 +25,27 @@ def cover_clump_(ax, ay):
     return best
 
 
-for p_ in EXTRAS.get("physics", []):
+PHYS_PRESETS_ = json.load(open(os.path.join(STAGE_DIR, "physics_presets.json"), encoding="utf-8"))
+
+
+def phys_preset_(p):
+    """揺れ物の "preset": "<名前>"（physics_presets.json）を広げる。揺れ物に書いていない項目を、"preset" を書いた所へ、初期値の並びで入れる。
+    書いた項目は、書いた値・書いた所のまま（書かなければ、前と同じ）。中の物（frame など）は、まるごと入れ替わる（一部だけは混ぜない）"""
+    if "preset" not in p:
+        return p
+    pr = PHYS_PRESETS_.get(p["preset"])
+    if pr is None or p["preset"].startswith("_"):
+        sys.exit("extras.physics の %s: 揺れ物の初期値 %s はありません（あるのは %s）" % (p.get("id"), p["preset"], "・".join(k for k in PHYS_PRESETS_ if not k.startswith("_"))))
+    out = {}
+    for k, v in p.items():
+        if k == "preset":
+            out.update({k2: json.loads(json.dumps(v2)) for k2, v2 in pr.items() if k2 not in p})
+        else:
+            out[k] = v
+    return out
+
+
+for p_ in [phys_preset_(q_) for q_ in EXTRAS.get("physics", [])]:
     # "base": true の揺れ物は、追加で描かせたレイヤーでなくても（結んだ髪 後ろ髪1R・1L など、元からあるレイヤーでも）、モデルにあれば渡す。書かなければ前と同じ
     if not all(n_ in EXTRA_NAMES or (p_.get("base") and n_ in LAYER_NAMES_) for n_ in p_["layers"]):
         # 入れない揺れ物を、黙って落とさない

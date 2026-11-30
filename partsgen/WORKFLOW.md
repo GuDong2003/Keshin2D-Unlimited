@@ -64,6 +64,9 @@ Keshin2D/                       このリポジトリ
       keyshape.py                目と口の差分シート → キーの形（絵 + まぶた・口の線）
       build2.py                  モデルの書き出し（清書した絵を置く、表情差分を作る、キーの形をレイヤーにする）
       build/s10〜s99_*.py        build2.py の段階ごとのファイル（build2.py が、同じ名前の場所で、番号の順に実行する。単独では動かない）
+      build/ops/<名前>.py        レイヤーの後処理（char.json の layer_ops）の 1 つずつ。行う順の決め方は build/s70_layer_ops.py
+      build/physics_presets.json 揺れ物の、名前つきの初期値（extras.physics の "preset"）
+      migrate_char.py            char.json を、新しい書き方（layer_ops・揺れ物の初期値）へ移す。書き出すモデルは変わらない
       hairlayers.py              髪を重ねる層で作る（hair.<部分>.layers。HD guide・draw・locks から呼ぶ）
       extras.py, extras_refit.py 追加で描かせた絵（揺れ物など）を、もとの絵の中の位置へ置く・形まで合わせ直す
       placecolor.py              追加で描かせた絵を、その物だけにある色の面で、もとの絵に合わせる手置きの値を出す（自動の位置合わせが外れたとき）
@@ -699,6 +702,8 @@ $PYK mouth "$W" "$W/64_mouth_sheet2.png" 3x3 -,omega,wavy,grin,tri,round,smug,po
 "physics_tune": { ... }           画面の「今の調整値を書き出す」で出した値（大きさ・速さ・止まりやすさ）。physics の同じ id に上書きされる
 ```
 
+- **揺れ物の初期値（`"preset"`）**: 揺れ物に `"preset": "<名前>"` と書くと、書いていない項目を、`partsgen/tools/build/physics_presets.json` の、その名前の値で埋める（書いた項目は、書いた値のまま。`frame` のような中の物は、まるごと入れ替わる）。あるのは `skirt_outer`（スカート）・`skirt_petticoat`（スカートの下のペチコート）・`arm_upper`（上腕）・`arm_fore`（前腕。`"parent"` に上腕）・`ribbon`（服のリボン）・`charm`（服に下がった硬い飾り）・`lop_ear`（垂れた動物の耳）。値は usagi で決めた物。例: `{"id": "armL", "label": "腕（画面左）", "preset": "arm_upper", "layers": ["上腕左"], "at": [1151, 1398]}`。
+
 - `physics` の `layers` には、`extras.layers` で足した絵（上の例の `帽子` は、40 の絵で置き換えたレイヤー）の名前を書く。**元からあるレイヤー（12 の帽子を 1 枚のまま、結んだ髪、など）を揺らすときは、`"base": true` を付ける。** 付けないと、その揺れ物はモデルに入らない（`PY model` の記録 `model_out.log` に「揺れ物 … は入れません」と出る）。
 - 帽子（12）は、揺れ物に入れなくても、帽子のレイヤーとして、ふちが少し揺れる（強さは `char.json` の `"hat": {"sway": 倍率}`。書かなければ 0.25）。**やわらかい帽子（クラゲの傘など）は、1 枚のまま、揺れ物にする**: `{"id": "hat", "label": "クラゲの傘", "type": "jelly", "attach": "hat", "base": true, "layers": ["帽子"], "pivot": [0.5, 0.7], "pulse": 1}`（`pivot` の高さは、前のふちの少し上。同梱の `kurage02` は、これと、髪飾り・胸の飾りの 5 個。値は 大きさ 0.45・速さ 70・止まりやすさ 7 = 一気に振り向いて、ふちが 1 回だけ行きすぎて、約 1 秒で止まる）。**`"base": true` を忘れると、その揺れ物は、黙ってモデルから落ちる**（`model_out.log` の「揺れ物 … は入れません」を見る。`kurage02` の傘は、書き出しの記録を見ていなかったので、揺れ物に入っていないことに、長く気づかなかった）。
 - **帽子は、丸いドームとして動かす**（`char.json` の直下に `"hatDome": true`。書かなければ、帽子の全部が、同じ奥行きの 1 枚の板 = 前と同じ）: てっぺんほど、頭の回る軸に近く、前のふちほど、手前にある物として、上下・左右に動かす。板のままだと、下を向いたとき、てっぺんが大きく下がって、前のふちは少ししか下がらず、帽子が平たくつぶれて、ふちの下に、髪が長くのぞく（上から見えてくるはずの、帽子の上の面が、見えてこない）。上を向くと、前髪が、ふちの下へ潜る。値を変えるときは `{"top": 0.12, "brim": 1.0, "upTop": 0.6, "upBrim": 0.95, "yawTop": 0.3, "yawBrim": 0.78, "at": 0.75}`（下向き・上向き・左右での、てっぺんと前のふちの奥行き。顔の半幅の倍率。`at` は、前のふちの高さ = 帽子の絵の高さに対する割合）。URL の `hatDome=0`・`1` で、前後を見比べられる。確かめる絵: 頭の全体（`hair=1&zoom=1.0&cx=1500&cy=520&sim=4`）の 9 方向と、`seqshoot.py … --sweep pitch:25:-25`。
@@ -953,6 +958,27 @@ $PYK mouth "$W" "$W/64_mouth_sheet2.png" 3x3 -,omega,wavy,grin,tri,round,smug,po
    - 確かめ方: `livecap.mjs <モデル> <出力> mouse --probe --q "cy=3100&zoom=0.65"` → `physstat.py <出力> skirt`。`usagi`: 根元の振れが 2〜6° → 9〜18°（本体ごと振れる）、根元に対する先の比は約 5 倍 → 約 1.5〜2 倍、行き来の山は 2〜3 個 → ほぼ 1 個で、約 1 秒で止まる。
 8. **足元からのゆれ**: `tune.legSway`（0〜2。書かなければ 0 = 腰から下は動かない）。全身のモデル（`bodyPivot`）だけ。足の裏を支点に、腰が横へ寄り（マウス・顔の向きについていき、待機中はゆっくり左右へ）、脚が傾き、腰から上は同じだけ寄って少し傾く。揺れ物は、この腰の動きにも揺らされる。`usagi` は 1（PV の全身の場面: 体の全体が足元から左右へゆれ、脚も傾き、スカートが大きく振れた。「もっと揺れてほしい」「足も動いてほしい」と言われた）。スカートは `gain` 1.6・`k` 70・`c` 5・`max` 0.6、リボンは `gain` 1.6・`k` 80・`c` 4.5（録ったコマで、すその横の動きが、0.7 のときの約 3 倍）。
 7. **体も一緒に向く**: `tune.bodyTurn`（0〜2。書かなければ 0 = 前と同じ）。顔を左右に向けると、胸から腰までが、その向きへ少し寄る（腰の下から、なだらかに弱まり、足は動かない）。`usagi` は 1（左右いっぱいで、胸が約 18 画素寄る）。
+
+### レイヤーの後処理を、行う順に並べる（`layer_ops`）
+
+上に出てくる、レイヤーの後処理（`underlay`・`split`・`joint_split`・`layer_cut_curve`・`layer_inpaint`・`skin_match`・`sclera_soft`・`layer_peel`・`layer_cut_top`・`hat_parts`・`layer_order`）は、`char.json` の `layer_ops` に、行う順に 1 本で並べて書ける（Unlimited のリファクタリングの段階 2）。1 つの処理は `{"op": "<種類>", ...}`（`...` は、種類ごとの別の項目に書いていたときと同じ）。
+
+```
+"layer_ops": [
+  {"op": "underlay", "layer": "胴", "under": ["腕左", "腕右"], "reach": 0.5},
+  {"op": "joint_split", "from": "腕左", "upper": "上腕左", "lower": "前腕左", "cut": [[x, y], ...], "overlap": 100},
+  {"op": "skin_match", "layers": ["前腕左", "前腕右"]},
+  {"op": "sclera_soft", "tint_px": 15, "strength": 0.72, "blur": 2.5},
+  {"op": "layer_peel", "from": "スカート", "name": "ペチコート", "y_min": 3 倍の絵の y},
+  {"op": "hair"},
+  {"op": "layer_cut_top", "layer": "輪郭ベース", "y": 3 倍の絵の y}
+]
+```
+
+- `{"op": "hair"}` は、髪（房・重ねる層の髪）を組み立てる所。その前の処理は、髪の無いレイヤーに、あとの処理は、髪を入れたあとのレイヤーに行う。書かなければ、種類ごとの、前と同じ所で行う（`layer_cut_top`・`hat_parts`・`layer_order` は髪のあと、ほかは髪の前）。
+- 種類ごとの別の項目（前の書き方）も、そのまま使える。`layer_ops` と一緒には書けない（道具が止まる）。前の書き方は `python -I partsgen/tools/migrate_char.py <キャラ名>` で移せる（行う順は、前の書き方で道具が行っていた順のまま。書き出すモデルは変わらない。`--dry` で、することだけ出す。移す前の写しは、作業フォルダの `_migrate/`）。`migrate_char.py` は、揺れ物を、名前つきの初期値（`"preset"`）でまとめ、使っていない控えの項目（`_split_v1`・`_parts_old` のような、`_` で始まり `_old`・`_v<番号>` で終わる物）を、作業フォルダへ移してから消す。
+- 処理の中身は `partsgen/tools/build/ops/<種類>.py`（1 つの処理 = 1 つの関数）。確認の絵は、どれも作業フォルダの `_check/`（`split_0.png`・`cut_curve_0.png`・`inpaint_0.png`・`skin_match.png`・`peel_0.png`。番号は、同じ種類の中での順番）。
+- 書かなかったときの相手（`skin_match`・`sclera_soft` の `ref` = 輪郭ベース、`sclera_soft` の `layers` = 白目R・白目L、`hat_parts` の帽子）は、`build/s10_setup.py` の `LAYER_NAMES` にまとめてある（道具が作る、決まった名前のレイヤー）。キャラに依る名前（腕左・スカートなど）は、道具に書かず、`char.json` にだけ書く。
 
 ## 動きの味付け（表情の切り替わり・連動・体・髪の房）
 
