@@ -183,7 +183,7 @@ if KEY_MOUTH and KEY_MOUTH_IMG:
 # hairWrap: 後ろの房を、形を保ったまま、頭のまわりを回る塊として動かす強さ（0〜1。エンジンの HAIR_WRAP。頭の横に大きく張り出した房があるキャラ）
 # bodyTurn3d・legCurve・hipLean・hipStatic・mouseRoll・headSpring・bodyY・legIK: 体のひねり・脚の重心・首のかしげ・頭の追いかけ方（エンジンの同じ名前の項目。書かなければ前と同じ）
 for k_ in ("browAmp", "browTint", "lashOver", "lidShadow", "expr", "exprHide", "pinAttach", "mouthKeySharp", "keyMouthShapes", "noseAxis", "hairWrap", "diffAttach", "eyeLineClip", "hatDome",
-           "bodyTurn3d", "legCurve", "hipLean", "hipStatic", "mouseRoll", "headSpring", "bodyY", "legIK", "keyEyeUnderFade", "camMouth", "exprAlt"):
+           "bodyTurn3d", "legCurve", "hipLean", "hipStatic", "mouseRoll", "headSpring", "bodyY", "legIK", "keyEyeUnderFade", "camMouth", "exprAlt", "format"):
     if CHAR.get(k_) is not None:
         MODEL[k_] = CHAR[k_]                        # 眉の動きの大きさ、キャラごとの表情の足し・上書き。pinAttach: 髪飾りの動き（"skin" = 頭の面に沿う）
 if CHAR.get("iris_hl_split"):

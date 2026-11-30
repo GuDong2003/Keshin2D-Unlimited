@@ -66,7 +66,8 @@ Keshin2D/                       このリポジトリ
       build/s10〜s99_*.py        build2.py の段階ごとのファイル（build2.py が、同じ名前の場所で、番号の順に実行する。単独では動かない）
       build/ops/<名前>.py        レイヤーの後処理（char.json の layer_ops）の 1 つずつ。行う順の決め方は build/s70_layer_ops.py
       build/physics_presets.json 揺れ物の、名前つきの初期値（extras.physics の "preset"）
-      migrate_char.py            char.json を、新しい書き方（layer_ops・揺れ物の初期値）へ移す。書き出すモデルは変わらない
+      migrate_char.py            char.json を、新しい書き方（layer_ops・揺れ物の初期値。--format2 で format: 2）へ移す。書き出すモデルの中身は変わらない
+      charfmt.py                 char.json の "format": 2 の初期値（build/format2_defaults.json）を入れる。char.json を読む道具が通す
       hairlayers.py              髪を重ねる層で作る（hair.<部分>.layers。HD guide・draw・locks から呼ぶ）
       extras.py, extras_refit.py 追加で描かせた絵（揺れ物など）を、もとの絵の中の位置へ置く・形まで合わせ直す
       placecolor.py              追加で描かせた絵を、その物だけにある色の面で、もとの絵に合わせる手置きの値を出す（自動の位置合わせが外れたとき）
@@ -979,6 +980,14 @@ $PYK mouth "$W" "$W/64_mouth_sheet2.png" 3x3 -,omega,wavy,grin,tri,round,smug,po
 - 種類ごとの別の項目（前の書き方）も、そのまま使える。`layer_ops` と一緒には書けない（道具が止まる）。前の書き方は `python -I partsgen/tools/migrate_char.py <キャラ名>` で移せる（行う順は、前の書き方で道具が行っていた順のまま。書き出すモデルは変わらない。`--dry` で、することだけ出す。移す前の写しは、作業フォルダの `_migrate/`）。`migrate_char.py` は、揺れ物を、名前つきの初期値（`"preset"`）でまとめ、使っていない控えの項目（`_split_v1`・`_parts_old` のような、`_` で始まり `_old`・`_v<番号>` で終わる物）を、作業フォルダへ移してから消す。
 - 処理の中身は `partsgen/tools/build/ops/<種類>.py`（1 つの処理 = 1 つの関数）。確認の絵は、どれも作業フォルダの `_check/`（`split_0.png`・`cut_curve_0.png`・`inpaint_0.png`・`skin_match.png`・`peel_0.png`。番号は、同じ種類の中での順番）。
 - 書かなかったときの相手（`skin_match`・`sclera_soft` の `ref` = 輪郭ベース、`sclera_soft` の `layers` = 白目R・白目L、`hat_parts` の帽子）は、`build/s10_setup.py` の `LAYER_NAMES` にまとめてある（道具が作る、決まった名前のレイヤー）。キャラに依る名前（腕左・スカートなど）は、道具に書かず、`char.json` にだけ書く。
+
+### Unlimited の書き方（`"format": 2`）
+
+`char.json` に `"format": 2` と書くと、書かなかった項目に、`partsgen/tools/build/format2_defaults.json` の初期値が入る（Unlimited のリファクタリングの段階 3）。値は usagi で決めた物: 体の上下（`bodyY`）・頭の追いかけ方（`headSpring`）・首かしげ（`mouseRoll`）・腰と脚（`hipLean`・`hipStatic`・`legCurve`）・体のひねり（`bodyTurn3d`）・カメラの口（`camMouth`）・下まつげの出し方（`keyEyeUnderFade`）・髪の回り込み（`hairWrap`）・瞳の動き（`eyeTune`）・口のキーの歯消しと明るさ（`key_mouth_no_teeth`・`key_mouth_lighten`）・瞳の光（`iris_hl_split`）・不透明の扱い（`alpha_full`）。
+
+- 書いた項目は、書いた値が勝つ。中が `{…}` の項目は、書いた中の項目だけ入れ替わる（`"bodyY": {"up": 60}` なら、ほかは初期値）。`null` と書くと、その項目を使わない。
+- `"format"` を書かないキャラ（前の書き方。同梱の `kurage02`・`chiwa`）は、何も足さない = 前と同じ（互換）。エンジンも、`model.format` が無いモデルだけ、前のモデルのための決め打ち（胸の「リボン1・リボン2」を、名前で見つけて揺らす）をする。
+- 前の書き方のキャラを移すのは `python -I partsgen/tools/migrate_char.py <キャラ名> --format2`（`--dry` で、することだけ）。初期値と同じ項目を消し、前に書いていなかった初期値の項目は `null`（使わない = 前と同じ）と書く。揺れ物は、初期値（`"preset"`）と同じ項目を、並びに依らず全部まとめる。移したあと、初期値を入れて広げた中身が、前と同じかを確かめる（違えば書き換えない）。`kurage02` の胸のリボンのように、名前の決め打ちで揺れていた物は、移すと揺れなくなるので、`extras.physics` に書き直す。
 
 ## 動きの味付け（表情の切り替わり・連動・体・髪の房）
 

@@ -100,7 +100,9 @@ export async function setupParts(env) {
   const tmp2 = [0, 0];
   function bodyPart(L) {
     const n = L.name;
-    if (/^リボン[12]/.test(n) || n === 'リボン1 影R' || n === 'リボン1 影L') {
+    // 「リボン1・リボン2」（kurage02 の胸のリボン）を、名前で見つけて揺らすのは、前の書き方のモデル（model.format が無い）だけ。
+    // Unlimited の書き方（format: 2）では、名前の合う別のキャラに効かないように、しない（揺らす物は extras.physics に書く）
+    if (!(model.format >= 2) && (/^リボン[12]/.test(n) || n === 'リボン1 影R' || n === 'リボン1 影L')) {
       const s = SWAY.ribbon, root = 1500, len = 260, isTail = /リボン2/.test(n);
       return { cell: 40, deform: (x, y, out) => {
         const t = clamp((y - root) / len, 0, 1);

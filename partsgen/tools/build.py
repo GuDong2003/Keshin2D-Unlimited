@@ -3,6 +3,7 @@
 import sys, os, json, numpy as np, cv2
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import *
+from charfmt import with_defaults
 
 CFG = dict(
     seed_head=(1536, 1150), seed_neck=(1420, 2200),
@@ -11,7 +12,7 @@ CFG = dict(
 )
 
 # キャラごとの値は設定ファイル（環境変数 CHARCFG）で上書きする
-CHAR = json.load(open(os.environ['CHARCFG'], encoding='utf-8')) if os.environ.get('CHARCFG') else {}
+CHAR = with_defaults(json.load(open(os.environ['CHARCFG'], encoding='utf-8')) if os.environ.get('CHARCFG') else {})   # "format": 2 なら初期値を入れる（charfmt.py）
 CFG.update(CHAR.get('build', {}))
 EAR_YMAX = CHAR.get('ear_ymax', 2050)
 

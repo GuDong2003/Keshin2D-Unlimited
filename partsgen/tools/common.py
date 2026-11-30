@@ -1,4 +1,5 @@
 import os, sys, json, numpy as np, cv2
+from charfmt import with_defaults
 
 for _f in (sys.stdout, sys.stderr):          # 出力は UTF-8（OS の文字コードのままだと、日本語の Windows 以外で、日本語の表示で止まる）
     try:
@@ -7,7 +8,7 @@ for _f in (sys.stdout, sys.stderr):          # 出力は UTF-8（OS の文字コ
         pass
 
 # キャラごとの値（環境変数 CHARCFG の設定ファイル = partsgen/chars/<キャラ名>/char.json。pipeline.py が渡す）。無ければ、下の既定値で動く
-CHAR = json.load(open(os.environ['CHARCFG'], encoding='utf-8')) if os.environ.get('CHARCFG') else {}
+CHAR = with_defaults(json.load(open(os.environ['CHARCFG'], encoding='utf-8')) if os.environ.get('CHARCFG') else {})   # "format": 2 なら初期値を入れる（charfmt.py）
 
 
 def ell(n):

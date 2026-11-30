@@ -27,9 +27,10 @@ import sys, os, json
 import numpy as np
 import cv2
 from PIL import Image
+from charfmt import with_defaults
 
 sys.stdout.reconfigure(encoding="utf-8"); sys.stderr.reconfigure(encoding="utf-8")
-CHAR = json.load(open(os.environ["CHARCFG"], encoding="utf-8")) if os.environ.get("CHARCFG") else {}
+CHAR = with_defaults(json.load(open(os.environ["CHARCFG"], encoding="utf-8")) if os.environ.get("CHARCFG") else {})   # "format": 2 なら初期値を入れる（charfmt.py）
 JOBS = (CHAR.get("extras") or {}).get("jobs") or {}
 
 

@@ -2,7 +2,8 @@
 import sys, os, json, numpy as np, cv2
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import *
-CHAR = json.load(open(os.environ['CHARCFG'], encoding='utf-8')) if os.environ.get('CHARCFG') else {}
+from charfmt import with_defaults
+CHAR = with_defaults(json.load(open(os.environ['CHARCFG'], encoding='utf-8')) if os.environ.get('CHARCFG') else {})   # "format": 2 なら初期値を入れる（charfmt.py）
 
 
 def signed_dist(mask):

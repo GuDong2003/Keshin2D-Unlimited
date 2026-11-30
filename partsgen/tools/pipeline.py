@@ -33,6 +33,7 @@ ROOT = os.path.dirname(PARTSGEN)            # Keshin2D
 PY = [sys.executable, "-I"]
 sys.path.insert(0, HERE)
 import kenv
+from charfmt import with_defaults
 
 # 番号 -> (出力の名前, 入力 {指示文の中での名前: 作業フォルダの絵})
 JOBS = {
@@ -92,7 +93,7 @@ def setup(o):
     else:
         o.work = kenv.char_work(o.char)
     os.makedirs(o.work, exist_ok=True)
-    o.conf = json.load(open(o.cfg, encoding="utf-8")) if os.path.isfile(o.cfg) else {}
+    o.conf = with_defaults(json.load(open(o.cfg, encoding="utf-8")) if os.path.isfile(o.cfg) else {})   # "format": 2 なら初期値を入れる（charfmt.py）
     # キャラごとの追加の絵（揺れ物など）。char.json の extras.jobs = {番号: {"out": 名前, "ref": {"name": 指示文の中での名前, "from": もとの絵, "box": 3 倍の絵での範囲（省略で絵の全体）, "pad": 余白の割合, "long": 見本の長辺}}}
     # 見本（もとの絵の、その部分の拡大）を渡して大きく清書させ、place の段階で、見本との対応から元の位置へ置く
     o.extra = (o.conf.get("extras") or {}).get("jobs") or {}
