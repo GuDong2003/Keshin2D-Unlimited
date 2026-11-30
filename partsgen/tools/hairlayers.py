@@ -166,6 +166,55 @@ def main():
                 print('  %-12s %s  ずれ %+d,%+d（色が合う割合 %.2f）' % (e['name'], e['id'], dx, dy, v))
             if dx or dy:
                 img = cv2.warpAffine(img, np.float32([[1, 0, dx], [0, 1, dy]]), (w, h))
+            # "patch_base": [{"poly": [[x, y], ...], "feather": 画素, "white": 230, "white_grow": 9}]（3 倍の絵の座標。書かなければしない）:
+            # その範囲を、基準画像（00_base_3x）の絵で置き換える（描かせた絵で、毛束の根元・輪郭線が、薄く消えていた所）。
+            # 範囲に入った、髪でない白い物（髪留めの白い顔とその輪郭線。white より明るい所を white_grow 画素ふくらませた所）は、まわりの髪の色で埋める
+            #（髪留めの裏へ、髪が続く。差し込み代）。mirror の層には、返した形で効く
+            for pb in e.get('patch_base') or []:
+                mk = np.zeros((h, w), np.uint8)
+                cv2.fillPoly(mk, [np.round(np.array(pb['poly'], np.float32) - [x0, y0]).astype(np.int32)], 255, lineType=cv2.LINE_AA)
+                mf = mk.astype(np.float32) / 255
+                if float(pb.get('feather', 2)) > 0:
+                    mf = cv2.GaussianBlur(mf, (0, 0), float(pb.get('feather', 2)))
+                bc = np.asarray(crop_base(base, e['ebox'], (w, h), bg)).astype(np.float32)
+                ba = np.zeros((h, w), np.float32)
+                bA = np.asarray(base)[..., 3].astype(np.float32)
+                yy0, xx0 = max(0, y0), max(0, x0)
+                ba[yy0 - y0:min(bA.shape[0], y1) - y0, xx0 - x0:min(bA.shape[1], x1) - x0] = bA[yy0:min(bA.shape[0], y1), xx0:min(bA.shape[1], x1)] / 255
+                # 白い物は、範囲の外も含めて全部を埋める所にする（範囲の中だけにすると、すぐ外の白から、白い色が、埋めた所へ流れ込んだ）。
+                # 背景（基準画像の透明な所）も、埋める色の手がかりにしない
+                wht = (bc.min(-1) > float(pb.get('white', 230))) & (ba > 0.5)
+                # 大きな白い面だけ（髪留めの顔）。輪郭線のふちの、細い白い光は、白い物に入れない（入れると、輪郭線がぎざぎざに欠けた）
+                nW, lW, sW, _ = cv2.connectedComponentsWithStats(wht.astype(np.uint8), connectivity=4)
+                wht = np.isin(lW, [k for k in range(1, nW) if sW[k, cv2.CC_STAT_AREA] >= int(pb.get('white_area', 1500))])
+                wht = cv2.dilate(wht.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * int(pb.get('white_grow', 9)) + 1,) * 2)) > 0
+                fill = cv2.inpaint(np.clip(bc, 0, 255).astype(np.uint8), (wht | (ba < 0.5)).astype(np.uint8), 9, cv2.INPAINT_TELEA).astype(np.float32)
+                bc = np.where(wht[..., None], fill, bc); ba = np.where(wht, 1.0, ba)
+                # 範囲の中は、描かせた絵を、基準画像の絵に置き換える（重ねるのではない。描かせた絵の、薄く消えかけた根元が残らない）
+                pa = ba * mf
+                na = pa + img[..., 3] / 255 * (1 - mf)
+                img[..., :3] = np.where(na[..., None] > 1e-4, (bc * pa[..., None] + img[..., :3] * (img[..., 3:4] / 255) * (1 - mf[..., None])) / np.maximum(na[..., None], 1e-4), img[..., :3])
+                img[..., 3] = na * 255
+            # "erase": [{"poly": [[x, y], ...], "feather": 画素}]（3 倍の絵の座標。書かなければ消さない）: 描いた層の、その範囲を透明にする
+            #（髪留めの外へのぞく、根元の描き足しなど）。mirror の層には、返した形で効く
+            for er in e.get('erase') or []:
+                mk = np.zeros((h, w), np.uint8)
+                cv2.fillPoly(mk, [np.round(np.array(er['poly'], np.float32) - [x0, y0]).astype(np.int32)], 255, lineType=cv2.LINE_AA)
+                mf = mk.astype(np.float32) / 255
+                if er.get('feather', 8) > 0:
+                    mf = cv2.GaussianBlur(mf, (0, 0), float(er.get('feather', 8)))
+                img[..., 3] *= 1 - mf
+            # "trim_top": {"px": 画素, "feather": 画素, "x": [x0, x1]}（書かなければしない）: 列ごとに、上の端を px だけ下げる（形の丸みに沿って、内側へ）。
+            # 上の端の feather 画素は、だんだん透明に。土台（後頭部）の上の端が、下を向いたとき、頭頂の土台の上から、二重の線になってのぞくのを防ぐ
+            tt = e.get('trim_top')
+            if tt:
+                a_ = img[..., 3]; px_, fe_ = float(tt.get('px', 50)), max(1.0, float(tt.get('feather', 20)))
+                xr_ = tt.get('x', [x0, x1])
+                yy_ = np.arange(h, dtype=np.float32)[:, None]
+                top_ = np.where((a_ > 128).any(0), np.argmax(a_ > 128, axis=0), h).astype(np.float32)[None, :]
+                ramp_ = np.clip((yy_ - (top_ + px_)) / fe_, 0, 1)
+                cols_ = (np.arange(w) + x0 >= xr_[0]) & (np.arange(w) + x0 < xr_[1])
+                img[..., 3] = np.where(cols_[None, :], a_ * ramp_, a_)
             if not (img[..., 3] > 128).any():
                 sys.exit('%s: 描かせた絵に、不透明な所がありません' % e['name'])
             root, tip = auto_axis(img[..., 3], x0, y0)
@@ -208,6 +257,8 @@ def main():
                     man['back_cap'] = dict(ent, name='後頭部')        # 後ろの土台は「後頭部」（モデルの書き出しが、この名前で入れる）
                 continue
             ent.update({'g': e.get('g', 'back' if part == 'back' else 'side'), 'root': [round(v, 2) for v in root], 'tip': [round(v, 2) for v in tip], 'd': 0.0, 'members': [n]})
+            if isinstance(e.get('wrap'), (int, float)):
+                ent['wrap'] = float(e['wrap'])                       # 房ごとの hairWrap（書かなければ、モデルの hairWrap）
             ents.append(ent)
         man['clumps_' + part] = ents
         man[part] = [dict(x) for x in ents]

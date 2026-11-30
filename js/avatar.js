@@ -349,7 +349,7 @@ const PY = 820;                        // 上下の回転軸の高さ = 目・�
 const FACE_TOP = model.curves.face.y0, FACE_H = model.curves.face.R.length;
 const PIV = [1500, 1140];              // かしげの回転中心
 const pose = { sinY: 0, cosY: 1, sinP: 0, cosP: 1, sr: 0, cr: 1, ox: 0, oy: 0, down: 0 };
-const body = { breath: 0, sway: 0, roll: 0, act: 0, tw: 0, sh: 0, sv: 0, sx: null, rv: 0, rx: null, tv: 0, hb: 0, hip: 0, hv: 0 };
+const body = { breath: 0, sway: 0, roll: 0, act: 0, tw: 0, sh: 0, sv: 0, sx: null, rv: 0, rx: null, tv: 0, hb: 0, hip: 0, hv: 0, by: 0, byv: 0 };
 const FACE_ROWS = model.curves.face, R0 = Math.max(...FACE_ROWS.R);
 const knots = (pts) => (y) => {         // なめらかな折れ線
   if (y <= pts[0][0]) return pts[0][1];
@@ -501,6 +501,7 @@ function headPose(out) {
 const BODY_BOTTOM = typeof model.bodyPivot === 'number' ? model.bodyPivot : model.yMax;
 const BODY_FADE = 900;
 const BODY_FEET = model.yMax;
+const BODY_Y = model.bodyY && typeof model.bodyY === 'object' ? model.bodyY : null;   // 体の上下（{up, down, lrDip, breath, f, d}。書かなければ動かさない）
 const HIP_STATIC = typeof model.hipStatic === 'number' ? model.hipStatic : 1;   // 腰のゆれの行き先の倍率（端で止まったときの傾き。書かなければ 1）
 const LEG_CURVE = typeof model.legCurve === 'number' ? model.legCurve : 1, HIP_LEAN = typeof model.hipLean === 'number' ? model.hipLean : 0.45;
 // model.bodyTurn3d（書かなければ前と同じ）: 体の向き（tune.bodyTurn）を、円筒のまわりに回るように見せる。{"r": 胴の半幅, "edge": 胴のふちの寄りの減り（0〜1）,
@@ -540,6 +541,7 @@ function bodyT0(x, y, out) {
   out[0] = 1500 + dx * cr - dy * sr + sx + dx * 0.003 * body.breath * k;
   out[1] = BODY_BOTTOM + dx * sr + dy * cr - body.breath * 6 * k - body.act * Math.min(k, 1) - body.sh * Math.min(Math.abs(dx) / 600, 1.0) * Math.min(k, 1) * 0.5;
   if (shY) out[1] += shY;
+  if (body.by) out[1] += body.by;   // 体の上下（model.bodyY。書かなければ 0）
 }
 
 // 目・眉・口・鼻などの「パーツ」。絵は曲げない。基準点を 3D 回転で動かし、形には、向きに応じた縮みだけを掛ける。
@@ -1056,7 +1058,8 @@ function clumpPart(L, k) {
   const tab = new Float32Array((CL_N + 1) * 3);                     // 軸の上の点ごとの（軸方向の位置、直角方向の位置、向き）
   // hairWrap 用: 房の左右のまん中（頭の中心線から）と、その奥行き
   const wcx = L.x + L.w / 2 - HX, wz = -0.5 * R0 * Math.sqrt(Math.max(0, 1 - (wcx / (1.75 * R0)) ** 2));
-  const wrap = back && !k.shared ? HAIR_WRAP : 0;
+  // hairClumps[名前].wrap（書かなければ、モデルの hairWrap）: 房ごとに、頭のまわりを回る強さを変える（髪留めから下がる房は、髪留めと同じ奥行きで動かす）
+  const wrap = back && !k.shared ? (typeof k.wrap === 'number' ? clamp(k.wrap, 0, 1) : HAIR_WRAP) : 0;
   let stamp = -1;
   const update = () => {
     stamp = frameT;
@@ -1163,6 +1166,13 @@ for (const spec of model.physics || []) {
   const pv = spec.pivot || [0.5, 0];
   s.px = base.x + pv[0] * base.w; s.py = base.y + pv[1] * base.h;
   s.len = Math.max(8, (typeof spec.len === 'number' ? spec.len : 1 - pv[1]) * base.h);   // 支点から先（下）の長さ
+  // spec.anchorY・lenPx（モデルの座標。書かなければ pivot・len）: スカートから分けた下の部分（ペチコート）を、スカートと同じ腰の支点・同じ長さで振る
+  if (typeof spec.anchorY === 'number') s.py = spec.anchorY;
+  if (typeof spec.lenPx === 'number') s.len = Math.max(8, spec.lenPx);
+  if (Array.isArray(spec.at)) {   // spec.at: [x, y]（モデルの座標。書かなければ pivot の割合）。関節で分けたレイヤー（前腕）の支点を、肘の位置で書く
+    s.px = +spec.at[0]; s.py = +spec.at[1];
+    if (typeof spec.len !== 'number') s.len = Math.max(8, base.y + base.h - s.py);
+  }
   s.up = Math.max(8, s.py - base.y);                                                    // 支点から上の高さ（jelly）
   s.hw = Math.max(8, base.w / 2);
   s.rad = Math.max(s.up, 0.9 * Math.max(s.px - base.x, base.x + base.w - s.px));           // 支点から、いちばん遠い所までの目安（sprout）
@@ -1216,7 +1226,8 @@ function physShift(s, x, y, out) {
   if (s.type === 'skirt') {
     const t = clamp((y - s.py) / s.len, 0, 1), u = clamp((x - s.px) / s.hw, -1, 1), d = Math.max(0, y - s.py);
     const frillW = sstep(0.45, 1.0, t), energy = Math.min(1, Math.abs(s.w2) * 0.5 + Math.abs(s.phi2) * 2.5);
-    const ripple = frillW * 0.04 * Math.sin(u * 4.2 - (s.phase || 0)) * energy;                // すその波打ち（左右で、少しずつ遅れる）
+    // phaseOffset（ラジアン）・rippleMul（書かなければ 0・1）: 波打ちの位相と大きさ（2 枚に分けたすそを、別の波で揺らす）
+    const ripple = frillW * 0.04 * (typeof s.rippleMul === 'number' ? s.rippleMul : 1) * Math.sin(u * 4.2 - (s.phase || 0) + (s.phaseOffset || 0)) * energy;   // すその波打ち（左右で、少しずつ遅れる）
     const aMid = s.phi * Math.pow(t, 1.15), aTip = (s.phi2 - s.phi) * Math.pow(t, 2.3) + ripple;
     const aU = aMid + aTip * (1 + 0.16 * u * u - 0.10 * u * Math.tanh(s.w2 * 1.5));
     const angX = 0.52 * aMid + 0.38 * (aU - aMid), angY = 0.55 * aMid + 0.35 * (aU - aMid);
@@ -1224,7 +1235,8 @@ function physShift(s, x, y, out) {
     const lead = u * angX, outerW = 0.35 + 0.65 * u * u;                                     // 振れていく側の外ふちが浮く（太ももの上は、あまり上げない）
     const tiltY = -s.hw * (0.12 * lead + 0.07 * Math.abs(lead)) * Math.pow(t, 1.4) * outerW;
     const air = clamp(s.lift || 0, 0, 0.22);                                                 // 空気で、すそが外へ広がり、わずかに浮く（下へは伸ばさない）
-    const flareX = (x - s.px) * (0.14 * air * Math.pow(t, 1.5)) + s.hw * (0.035 * Math.abs(angX) * u * Math.pow(t, 1.6));
+    // flareMul（書かなければ 1）: すその横への広がりの倍率（小さくすると、すそのひだが、横へ引き伸ばされて見えない）
+    const flareX = ((x - s.px) * (0.14 * air * Math.pow(t, 1.5)) + s.hw * (0.035 * Math.abs(angX) * u * Math.pow(t, 1.6))) * (typeof s.flareMul === 'number' ? s.flareMul : 1);
     const flareY = -s.len * (0.040 * air * Math.pow(t, 1.4)) * outerW;
     out[0] = x + arcX + flareX; out[1] = y + arcY + Math.min(0, tiltY) * 1 + Math.max(0, tiltY) * 0.4 + flareY;
     return;
@@ -1301,7 +1313,7 @@ function stepPhys(dt, dv, dvy, roll, time) {
   const bx = body.sway + body.hip * 1.4, bvx = lastBodyX === null ? 0 : (bx - lastBodyX) / dt;
   lastBodyX = bx;
   const dvB = bvx - bodyVX; bodyVX = bvx;
-  const byy = -body.breath * 7, bvy = lastBodyY === null ? 0 : (byy - lastBodyY) / dt;
+  const byy = -body.breath * 7 + body.by, bvy = lastBodyY === null ? 0 : (byy - lastBodyY) / dt;
   lastBodyY = byy;
   const dvyB = bvy - bodyVY; bodyVY = bvy;
   physPulse = idle ? Math.sin(time * 0.0023) : 0;
@@ -1329,7 +1341,8 @@ function stepPhys(dt, dv, dvy, roll, time) {
       s.phi = clamp(s.phi, ex - s.max, ex + s.max);
       s.phi2 = clamp(s.phi2, ex - s.max * 1.35, ex + s.max * 1.35);
       // 空気の浮き（上がるのは速く、重力で落ちるのは、ゆっくり）と、すその波の位相
-      const v2 = s.w2 * s.w2 * 0.16 + s.phi2 * s.phi2 * 1.4 + Math.max(0, Math.abs(bvx) - 35) * 0.00022;
+      // spec.vdown（書かなければ 0）: 体が下へ沈むときも、すそが空気をはらんで広がる
+      const v2 = s.w2 * s.w2 * 0.16 + s.phi2 * s.phi2 * 1.4 + Math.max(0, Math.abs(bvx) - 35) * 0.00022 + (s.vdown ? Math.max(0, bvy - 20) * 0.00055 * s.vdown : 0);
       const liftT = clamp(v2 * Math.min(sg, 2.2), 0, 0.22);
       s.lift = (s.lift || 0) + (liftT - (s.lift || 0)) * (1 - Math.exp(-dt * (liftT > (s.lift || 0) ? 10.0 : 3.2)));
       s.phase = (s.phase || 0) + dt * (2.6 + Math.min(4.0, Math.abs(s.w2) * 3.0));
@@ -1342,7 +1355,11 @@ function stepPhys(dt, dv, dvy, roll, time) {
     // 上へ伸びる毛（sprout）も、振り子と同じ向き（傾けた側へ、先が少し倒れる）
     const ex = s.expr ? (s.expr[exprName] || 0) * DEG : 0;   // 表情ごとの向き（spec.expr）
     let rest = -(onBody ? body.roll : roll) * s.grav * (s.type === 'pendulum' || s.type === 'sprout' ? -1 : 1) + 0.004 * Math.sin(time * 0.0013 + s.seed) * (idle ? 1 : 0) + ex;
-    if (s.turn) rest += s.turn * body.tw;   // spec.turn: 体の向きに合わせて、止まる向きをずらす（腕: 右を向くと、両腕が少し左へ = 奥の腕は胴の後ろへ、手前の腕は外へ）
+    if (s.turn) rest += s.turn * body.tw;
+    if (s.liftY && onBody) {   // spec.liftY（書かなければ 0）: 体が沈む（下へ動く）とき、腕が、空気を受けたように、外へふわっと浮く
+      const sd = s.side || (s.px < HX ? -1 : 1);
+      rest += -sd * clamp(bvy * 0.00028 * s.liftY, -0.07, 0.07);
+    }   // spec.turn: 体の向きに合わせて、止まる向きをずらす（腕: 右を向くと、両腕が少し左へ = 奥の腕は胴の後ろへ、手前の腕は外へ）
     const sg = s.gain * USER.sway * s.ug;   // 大きさ = キャラの初期値 × 使う人の好み（全体 × 飾りごと）
     // spec.flow（書かなければ 0 = 前と同じ）: 頭が横へ動く速さに合わせて、空気の抵抗で、先が後ろへたなびく（垂れ耳。ゆっくり動かしても、ふわっと遅れる）
     const flow = s.flow ? clamp(-(onBody ? bodyVX : headVX) * 0.00022 * s.flow * sg, -0.10, 0.10) : 0;
@@ -1557,6 +1574,48 @@ function makeFrame(spec, ax0, ay0, standDef = false) {
 // 髪飾りの板（model.json の rigidPins[レイヤーの名前]）。同じ飾りに付いた揺れ物（リボン・鎖）は、spec.frame.pin で、この板に乗る
 // （花と、リボン・鎖が、別々の基準点で動くと、留めている髪が揺れたとき・横を向いたとき、つなぎ目がずれる）
 const PIN_FRAMES = {};
+// ---- ピンの飾りの目（model.pinEyes。書かなければ、何もしない）----------------------------------------------
+// 髪留め（rigidPins の板）の白いうさぎに、自分で動く目を持たせる（組み立ての道具の pin_eyes が、目を別のレイヤーに分ける）。
+// きょろきょろ（ときどき、見る先を変える。見る人（マウス）をちらっと見る・相方を見る・正面でぼーっとする）、まばたき（ときどき 2 回）、
+// ときどき 2 匹で見つめ合って、そろってまばたき、本体の表情に少し合わせる、見る先を大きく変えたときに、ピンが小さく「ぴくっ」と傾く。
+// 乱数は、うさぎごとの決まった並び（撮り直しても同じ）。手で止めたとき（mode manual）は、正面・開いた目・傾き 0。
+// 確認用: ?pinLook=x,y（−1〜1。見る先を決める）・?pinBlink=0〜1（目の閉じ具合を決める）
+const PIN_EYES = model.pinEyes && Array.isArray(model.pinEyes.items) ? model.pinEyes : null;
+const PIN_EYE_BY_LAYER = {}, PIN_EYE_BY_PIN = {}, PIN_EYE_ST = [];
+if (PIN_EYES) PIN_EYES.items.forEach((it, i) => {
+  const st = { it, cx: it.center[0], cy: it.center[1], tilt: it.tilt || 0, hg: it.halfGap || 20, rx: it.rx || 14, ry: it.ry || 8, side: it.side || (i ? 1 : -1),
+    gx: 0, gy: 0, tgx: 0, tgy: 0, sx: 1, sy: 1, b: 0, rot: 0, rotV: 0, nextLook: 1 + i * 0.7, lookUntil: 0, lookMode: 0,
+    nextBlink: 1.5 + i * 1.3, blinkT: -1, blink2: false, seed: (0x9E3779B9 * (i + 1)) >>> 0 };
+  PIN_EYE_ST.push(st); PIN_EYE_BY_LAYER[it.layer] = st; PIN_EYE_BY_PIN[it.pin] = st;
+});
+const pinRnd = (st) => { let x = st.seed; x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; st.seed = x || 1; return (st.seed >>> 0) / 4294967296; };
+const PIN_LOOK_Q = q.has('pinLook') ? q.get('pinLook').split(',').map(Number) : null, PIN_BLINK_Q = q.has('pinBlink') ? clamp(+q.get('pinBlink'), 0, 1) : null;
+let pinMeetNext = 14, pinMeetUntil = -1, pinExprPrev = '通常';
+// 表情ごとの、うさぎの反応（目の大きさの倍率・見る先の上乗せ）
+const PIN_EXPR = {
+  照れ: { sx: 1.15, sy: 0.58, gy: 0.3 }, 笑顔: { sx: 1.15, sy: 0.58, gy: 0.3 }, にこ: { sx: 1.15, sy: 0.58, gy: 0.3 },
+  にやり: { sx: 1.1, sy: 0.65 }, にしし: { sx: 1.1, sy: 0.65 }, 怒り: { sy: 0.72, gxOut: 0.45 }, むぅ: { sy: 0.72, gxOut: 0.45 },
+  困り: { sy: 0.85, gy: 0.55 }, ハート: { sx: 1.18, sy: 1.22, center: true, hop: 1 }, キラキラ: { sx: 1.2, sy: 1.25, gy: -0.35, hop: 1 },
+  ぐるぐる: { spin: true }, びっくり: { sx: 1.25, sy: 1.28 }, ぽかん: { sx: 1.1, sy: 1.12 },
+};
+// ピンの板の変形のあとに、付いている点（板が写した点）のまわりに、小さく回す
+function pinTwitch(st, f, out) {
+  if (!st.rot) return;
+  const c = Math.cos(st.rot), sn = Math.sin(st.rot), dx = out[0] - f.p[0], dy = out[1] - f.p[1];
+  out[0] = f.p[0] + dx * c - dy * sn; out[1] = f.p[1] + dx * sn + dy * c;
+}
+// 目のレイヤー: 目の並び（2 つの目を結ぶ向き）の座標で、目ごとに、その中心のまわりで縮め（まばたき・表情）、見る先へずらしてから、ピンの板へ
+function pinEyePart(st) {
+  const f = pinFrame(st.it.pin), cT = Math.cos(st.tilt), sT = Math.sin(st.tilt);
+  return { cell: 4, deform: (x, y, out) => {
+    const dx = x - st.cx, dy = y - st.cy;
+    const u = dx * cT + dy * sT, v = -dx * sT + dy * cT;
+    const sg = u < 0 ? -1 : 1, u2 = sg * st.hg + (u - sg * st.hg) * st.sx + st.gx * st.rx, v2 = v * st.sy + st.gy * st.ry;
+    const mx = st.cx + u2 * cT - v2 * sT, my = st.cy + u2 * sT + v2 * cT;
+    if (f) { f.apply(mx, my, out); pinTwitch(st, f, out); } else { out[0] = mx; out[1] = my; }
+  } };
+}
+
 function pinFrame(n) {
   const sp = model.rigidPins && model.rigidPins[n], L = byName[n];
   if (!sp || !L) return null;
@@ -1573,14 +1632,54 @@ function eyeFollowPart(sel) {
     out[0] = lerp(oa[0], ob[0], w); out[1] = lerp(oa[1], ob[1], w);
   } };
 }
+// 脚の屈伸（model.legIK。書かなければ、脚は体の動き bodyT のまま）: 関節で分けた脚（太もも・ひざ下）を、股関節・ひざ・足首でつなぐ。
+// 股関節は体と一緒に動き（腰のゆれ・上下）、足首から下（靴）は床に止めたまま。体が沈むと、ひざが下がって少し外へ逃げ、太もも・ひざ下が縮む。
+// 太ももの下の端と、ひざ下のひざの位置は、同じ点（ひざ）を通るので、関節がずれない。座標はモデルの座標
+//   {"L": {"thigh": 名前, "shin": 名前, "hip": [x, y], "knee": [x, y], "ankle": [x, y], "bendDir": -1}, "R": {...}, "outK": 0.45, "kneeSquash": 0.55}
+const LEG_IK = model.legIK && typeof model.legIK === 'object' ? model.legIK : null, LEG_PART = {};
+if (LEG_IK) for (const sd of ['L', 'R']) {
+  const g = LEG_IK[sd];
+  if (g && g.thigh && g.shin && g.hip && g.knee && g.ankle) { const st = { g, stamp: -1, dH: [0, 0], dK: [0, 0] }; LEG_PART[g.thigh] = { st, kind: 'thigh' }; LEG_PART[g.shin] = { st, kind: 'shin' }; }
+}
+function legUpdate(st) {
+  if (st.stamp === frameT) return;
+  st.stamp = frameT;
+  const g = st.g, o = [0, 0];
+  bodyT(g.hip[0], g.hip[1], o);                                   // 腰のゆれ（body.hip）は、ここで受け取る
+  const dHx = o[0] - g.hip[0], dHy = o[1] - g.hip[1] + body.by;   // 上下（body.by）は、股関節にそのまま
+  const kr = (g.ankle[1] - g.knee[1]) / Math.max(1, g.ankle[1] - g.hip[1]);
+  const dip = Math.max(0, dHy), sq = typeof LEG_IK.kneeSquash === 'number' ? LEG_IK.kneeSquash : 0.55, outK = typeof LEG_IK.outK === 'number' ? LEG_IK.outK : 0.45;
+  st.dH[0] = dHx; st.dH[1] = dHy;
+  st.dK[0] = dHx * kr + (g.bendDir || 0) * Math.sqrt(dip) * outK * 2.2; st.dK[1] = dHy * (1 - sq);
+}
+function legPart(L, info) {
+  const st = info.st, g = st.g;
+  return { cell: 24, deform: (x, y, out) => {
+    legUpdate(st);
+    let w0, w1;
+    if (info.kind === 'thigh') {
+      const t = clamp((y - g.hip[1]) / (g.knee[1] - g.hip[1]), 0, 1);
+      out[0] = x + lerp(st.dH[0], st.dK[0], t); out[1] = y + lerp(st.dH[1], st.dK[1], t);
+    } else {
+      const sN = clamp((g.ankle[1] - y) / (g.ankle[1] - g.knee[1]), 0, 1), w = sN * sN * (3 - 2 * sN);   // 足首（0）から、ひざ（1）へ。足首から下は動かさない
+      out[0] = x + st.dK[0] * w; out[1] = y + st.dK[1] * w;
+    }
+  } };
+}
 function classify(L) {
   const n = L.name, path = L.path;
+  if (LEG_PART[n]) return legPart(L, LEG_PART[n]);
   if (PHYS_BY_LAYER[n]) return physPart(L, PHYS_BY_LAYER[n]);
   // model.json の eyeAttach（レイヤーの名前の一覧。書かなければ、無し = 前と同じ）: 肌の絵から分けた、目のすぐ下の印（ほほの斜線・点）。
   // 肌の絵に入れたままだと、下を向くと、目が印の上へ滑って隠れ、上を向くと、印が口の横まで取り残される。顔の輪郭の内側だけに描く
   if ((model.eyeAttach || []).includes(n)) return eyeFollowPart(FACE);
   // ピンごとに分けた髪飾り（model.json の rigidPins。組み立ての道具の pin_split）: 1 本ずつ、留めている房に付いた固い板として動かす
-  if (model.rigidPins && model.rigidPins[n]) { const f = pinFrame(n); return { cell: 40, deform: (x, y, out) => f.apply(x, y, out) }; }
+  if (PIN_EYE_BY_LAYER[n]) return pinEyePart(PIN_EYE_BY_LAYER[n]);
+  if (model.rigidPins && model.rigidPins[n]) {
+    const f = pinFrame(n), pe = PIN_EYE_BY_PIN[n];
+    if (pe) return { cell: 40, deform: (x, y, out) => { f.apply(x, y, out); pinTwitch(pe, f, out); } };   // ピンの飾りの目（model.pinEyes）: 小さな「ぴくっ」
+    return { cell: 40, deform: (x, y, out) => f.apply(x, y, out) };
+  }
   if (CLUMPS && CLUMPS[n]) return clumpPart(L, CLUMPS[n]);
   if (HFIELD && LOCKS[n]) return lockPart(L, LOCKS[n]);
   if (HFIELD && HBASES[n]) return basePart(L, HBASES[n]);
@@ -2351,6 +2450,22 @@ function render(time, dt) {
       for (let i = 0; i < nS; i++) { body.hv += (om * om * (hipT - body.hip) - 2 * d * om * body.hv) * hS; body.hip += body.hv * hS; }
     } else { body.hip = hipT; body.hv = 0; }
   } else { body.hip = 0; body.hv = 0; }
+  if (BODY_Y && BODY_BOTTOM < BODY_FEET) {
+    // 体の上下（model.bodyY。書かなければ動かさない）: 上を向くと浮き、下を向くと沈む（沈むほうを多めに）。左右へ振ると、途中で少し沈む（U 字）。
+    // 待機中は、呼吸に合わせて、ふわっと上下する。少し行きすぎてから止まるばね（f・d）
+    // pitchScale（既定 25）: 上下の向きが、この角度で、up・down のいっぱいになる。lrRef（既定 260）: 腰の横の速さが、この値で lrDip のいっぱいになる。
+    // shakeDip（既定 0）: 頭を左右に振る速さで沈む。nodKick（既定 0）: うなずく（頭を下へ振る）速さで沈み、上へ振ると浮く（こくん → ふわん）
+    const pN = clamp(F.pitch / (BODY_Y.pitchScale || 25), -1, 1), pY = pN >= 0 ? -pN * (BODY_Y.up || 0) : -pN * (BODY_Y.down || 0);
+    const yv = body.lyaw === undefined || dt <= 1e-5 ? 0 : (F.yaw - body.lyaw) / dt, pv = body.lpitch === undefined || dt <= 1e-5 ? 0 : (F.pitch - body.lpitch) / dt;
+    body.lyaw = F.yaw; body.lpitch = F.pitch;
+    const dip = (BODY_Y.lrDip || 0) * Math.min(1, Math.abs(body.hv || 0) / (BODY_Y.lrRef || 260)), brY = idle ? -(body.breath - 0.5) * (BODY_Y.breath || 0) * 2 : 0;
+    const shake = BODY_Y.shakeDip ? BODY_Y.shakeDip * Math.min(1, Math.abs(yv) / 70) : 0, nod = BODY_Y.nodKick ? BODY_Y.nodKick * clamp(-pv / 70, -1, 1.3) : 0;
+    const byT = (pY + Math.max(dip, shake) + nod + brY) * USER.body;
+    if (dt > 1e-5 && dt < 0.5) {
+      const om = TAU * (BODY_Y.f || 1.65), d = typeof BODY_Y.d === 'number' ? BODY_Y.d : 0.62, nS = Math.max(1, Math.ceil(dt / 0.008)), hS = dt / nS;
+      for (let i = 0; i < nS; i++) { body.byv += (om * om * (byT - body.by) - 2 * d * om * body.byv) * hS; body.by += body.byv * hS; }
+    } else { body.by = byT; body.byv = 0; }
+  }
   body.roll = lerp(rollT, body.rx, bm1);
   const yaw = (F.yaw / 30) * tune.yawMax * DEG, pitch = (F.pitch / 25) * (F.pitch > 0 ? tune.upMax : tune.downMax) * DEG,
     roll = (F.roll / 25) * tune.rollMax * DEG + body.roll;
@@ -2429,7 +2544,9 @@ function render(time, dt) {
 const mouse = { x: 0, y: 0 };
 let previewT0 = -1;   // 「ためしに動かす」を始めた時刻（秒。-1 = していない）
 // ためしに動かす: 手で止めているときは、前の動かし方へ戻してから。マウスのときだけ動く（カメラ・おまかせでは、もう動いている）
-function previewMotion() { if (mode === 'manual') setMode(lastLive); if (mode === 'mouse') previewT0 = performance.now() / 1000; }
+// 始まりの時刻は、次のコマで、コマの時計（time）から決める（-2 = 次のコマで始める）。押した時刻（performance.now）にすると、
+// コマの時計が、押した時刻より少し前のことがあり（コマの始まりの時刻のため）、始まる前に「終わった」として取り消された（重いモデルで、毎回）
+function previewMotion() { if (mode === 'manual') setMode(lastLive); if (mode === 'mouse') previewT0 = -2; }
 addEventListener('pointermove', (e) => {
   mouse.x = clamp((e.clientX / innerWidth) * 2 - 1, -1, 1);
   mouse.y = clamp((e.clientY / innerHeight) * 2 - 1, -1, 1);
@@ -2857,6 +2974,7 @@ function updateTargets(time) {
     target.bodyX = mouse.x * 0.5;
     target.gazeX = clamp(mouse.x * 0.8 + saccade.x, -1, 1);
     target.gazeY = clamp(mouse.y * 0.8 + saccade.y, -1, 1);
+    if (previewT0 === -2) previewT0 = tw;
     if (previewT0 >= 0) {   // ためしの動き: 約 2.4 秒。左右に 1 往復半 → うなずき → もとの向きへ
       const u = tw - previewT0, D = 2.4;
       if (u >= D || u < 0) previewT0 = -1;
@@ -3427,8 +3545,78 @@ if (fixed) {   // 固定表示のときは、表情を最初から掛けきっ�
 // 前の追い方（1 次の遅れ）は、マウスが動いた瞬間から最も速く動き出し、あとはだらだら止まる。ばねだと、動き出しは 0 からなめらかに速くなるので、
 // 視線（6.2 Hz のばね）が先に動いて、頭が、ひと呼吸おいて重さをもって追いかける（d は 0.86 以上。小さいと、小刻みに振ったとき、頭が揺れ続ける）
 const HEAD_SPRING = model.headSpring && typeof model.headSpring.f === 'number' ? model.headSpring : null, HEAD_V = { yaw: 0, pitch: 0, roll: 0 };
+function pinKick(st, v) { st.rotV += v * DEG; }
+function stepPinEyes(time, dt) {
+  if (!PIN_EYES || dt <= 0) return;
+  const t = time / 1000, h = Math.min(dt, 0.1);
+  const manual = mode === 'manual';
+  const ex = (PIN_EYES.exprLink !== false && PIN_EXPR[exprName]) || null;
+  if (exprName !== pinExprPrev) { pinExprPrev = exprName; for (const st of PIN_EYE_ST) pinKick(st, (pinRnd(st) < 0.5 ? -1 : 1) * 18); }
+  // 2 匹の見つめ合い（12〜22 秒に 1 回、2 秒ほど。そろって、少しずれてまばたき）
+  const meet = PIN_EYES.lookEachOther !== false && PIN_EYE_ST.length >= 2 && !manual;
+  if (meet && t >= pinMeetNext && pinMeetUntil < 0) {
+    const r = pinRnd(PIN_EYE_ST[0]);
+    pinMeetUntil = t + 1.8 + 0.7 * r; pinMeetNext = pinMeetUntil + 12 + 10 * pinRnd(PIN_EYE_ST[1]);
+    PIN_EYE_ST.forEach((st, i) => { st.nextBlink = t + 0.6 + i * 0.08; st.blink2 = false; pinKick(st, -st.side * 15); });
+  }
+  if (pinMeetUntil >= 0 && t > pinMeetUntil) pinMeetUntil = -1;
+  for (const st of PIN_EYE_ST) {
+    if (PIN_LOOK_Q || PIN_BLINK_Q !== null || mode === 'manual') {
+      st.gx = PIN_LOOK_Q ? clamp(PIN_LOOK_Q[0] || 0, -1, 1) : 0; st.gy = PIN_LOOK_Q ? clamp(PIN_LOOK_Q[1] || 0, -1, 1) : 0;
+      st.b = PIN_BLINK_Q !== null ? PIN_BLINK_Q : 0; st.rot = 0; st.rotV = 0;
+      st.sx = lerp(1, 1.18, st.b); st.sy = lerp(1, 0.16, st.b);
+      continue;
+    }
+    // 見る先
+    if (pinMeetUntil >= 0) { st.tgx = st.side * -0.85; st.tgy = -0.05; }
+    else if (t >= st.nextLook) {
+      const r = pinRnd(st), ox = st.tgx, oy = st.tgy;
+      if (r < 0.45) { const a = pinRnd(st) * TAU, m = 0.45 + 0.55 * pinRnd(st); st.tgx = Math.cos(a) * m; st.tgy = Math.sin(a) * m; st.lookMode = 0; st.nextLook = t + 1.8 + 2.7 * pinRnd(st); }
+      else if (r < 0.70 && PIN_EYES.glanceMouse !== false) { st.lookMode = 1; st.nextLook = t + 1.5 + 1.5 * pinRnd(st); }
+      else if (r < 0.85) { st.tgx = st.side * -0.85; st.tgy = 0; st.lookMode = 0; st.nextLook = t + 1.2 + 1.5 * pinRnd(st); }
+      else { st.tgx = 0; st.tgy = 0; st.lookMode = 0; st.nextLook = t + 1.8 + 2.7 * pinRnd(st); }
+      if (Math.hypot(st.tgx - ox, st.tgy - oy) > 0.9) pinKick(st, (st.tgx > ox ? 1 : -1) * 15);
+    }
+    if (pinMeetUntil < 0 && st.lookMode === 1) {
+      const lx = mode === 'mouse' ? mouse.x : (cur.gazeX || 0) * 0.6, ly = mode === 'mouse' ? mouse.y : (cur.gazeY || 0) * 0.6;
+      st.tgx = clamp(lx * 1.1, -1, 1); st.tgy = clamp(ly * 0.9, -1, 1);
+    }
+    let tx = st.tgx, ty = st.tgy, sxm = 1, sym = 1;
+    if (ex) {
+      if (ex.spin) { const ph = st.side < 0 ? 0 : Math.PI; tx = Math.cos(t * 9 + ph) * 0.55; ty = Math.sin(t * 9 + ph) * 0.65; }
+      if (ex.center) { tx = 0; ty = 0; }
+      if (ex.gxOut) tx = lerp(tx, st.side * 1, ex.gxOut);
+      if (ex.gy) ty = clamp(ty * 0.5 + ex.gy, -1, 1);
+      if (ex.hop) ty += 0.25 * Math.sin(t * 7 + st.side);
+      sxm = ex.sx || 1; sym = ex.sy || 1;
+    }
+    const kL = 1 - Math.exp(-h * 18);
+    st.gx += (tx - st.gx) * kL; st.gy += (ty - st.gy) * kL;
+    // まばたき: 閉じる 0.06 秒 → 閉じたまま 0.04 秒 → 開く 0.09 秒。ときどき 2 回
+    if (st.blinkT < 0 && t >= st.nextBlink) {
+      st.blinkT = 0;
+      if (!st.blink2 && pinRnd(st) < 0.25) { st.blink2 = true; pinKick(st, (pinRnd(st) < 0.5 ? -1 : 1) * 12); } else st.blink2 = false;
+    }
+    let b = 0;
+    if (st.blinkT >= 0) {
+      st.blinkT += h; const u = st.blinkT;
+      b = u < 0.06 ? sstep(0, 0.06, u) : u < 0.10 ? 1 : 1 - sstep(0.10, 0.19, u);
+      if (u >= 0.19) { st.blinkT = -1; st.nextBlink = st.blink2 ? t + 0.15 : t + 2.2 + 3.3 * pinRnd(st); if (st.blink2 && st.nextBlink === t + 0.15) st.blink2 = false; }
+    }
+    st.b = b;
+    const kE = 1 - Math.exp(-h * 10);
+    st.sx += (lerp(1, 1.18, b) * sxm - st.sx) * (b > 0 ? 1 : kE); st.sy += (lerp(1, 0.16, b) * (b > 0 ? 1 : sym) - st.sy) * (b > 0 ? 1 : kE);
+    if (b > 0) { st.sx = lerp(sxm, 1.18, b); st.sy = lerp(sym, 0.16, b); }
+    // ぴくっ（2 次のばね。±twitchDeg）
+    const om = TAU * 5.5, dd = 0.45, mx = (PIN_EYES.twitchDeg || 2) * DEG, n = Math.max(1, Math.ceil(h / 0.008)), hs = h / n;
+    const tgR = ex && ex.hop ? 0.4 * mx * Math.sin(t * 7 + st.side) : 0;
+    for (let i = 0; i < n; i++) { st.rotV += (om * om * (tgR - st.rot) - 2 * dd * om * st.rotV) * hs; st.rot += st.rotV * hs; }
+    st.rot = clamp(st.rot, -mx, mx);
+  }
+}
 function step(time, dt) {
   updateTargets(time);
+  stepPinEyes(time, dt);
   const hs = HEAD_SPRING && (mode === 'mouse' || mode === 'demo') && dt > 0 && dt < 0.5;
   for (const p of PARAMS) {
     if (GAZE_SPRING[p.key]) gazeStep(GAZE_SPRING[p.key], p.key, dt);

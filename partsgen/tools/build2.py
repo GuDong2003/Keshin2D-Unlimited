@@ -1337,6 +1337,8 @@ for ul_ in (CHAR.get("underlay") or []):
         for y_ in np.where(aa_.any(1) & to_.any(1))[0]:
             if ymax_ is not None and y_ > ymax_:
                 continue
+            if ul_.get("y_min") is not None and y_ < ul_["y_min"]:
+                continue                                     # y_min: この高さより上（肩の上の端）は延ばさない
             xa_ = np.where(aa_[y_])[0]; xt_ = np.where(to_[y_])[0]
             if gap_ is not None and (xt_.min() - xa_.max() if left_ else xa_.min() - xt_.max()) > gap_:
                 continue
@@ -1532,6 +1534,219 @@ for sp_ in (CHAR.get("split") or []):
     spec.insert(names_.index(sp_["under"]) if sp_.get("under") else names_.index(sp_["over"]) + 1, (sp_["name"], sp_.get("path", path_), (sk_rgb_, sk_a_), False))
     print("split: %s を %s から取り出した（%s %s）" % (sp_["name"], "・".join(srcs_), sp_.get("under") or sp_.get("over"), "のすぐ下" if sp_.get("under") else "のすぐ上"))
 
+# ---------- 腕・脚を、関節で 2 つのレイヤーに分ける（char.json の joint_split。書かなければ、しない = 前と同じ）
+#   [{"from": "腕左", "upper": "上腕左", "lower": "前腕左", "cut": [[x, y], ...]（3 倍の絵。左から右への折れ線。端より外は、端の高さのまま）,
+#     "overlap": 画素, "feather": 画素, "lower_front": false}]
+#   折れ線より上を upper、下を lower にする。lower には、折れ線より overlap だけ上まで、もとの絵を残す（関節の差し込み代。upper の裏に隠れる。
+#   関節が曲がっても、すき間が開かない）。重ね順は、lower が奥、upper が手前（lower_front: true で逆）。どちらも、もとのレイヤーと同じ場所に入る。
+#   脚は、ひざの上の色の切り替えの線、腕は、肘の袖の絞りの線で切ると、切り口が、もとの絵の線になる（usagi）
+for js_ in CHAR.get("joint_split") or []:
+    names_ = [n_ for n_, *_ in spec]
+    if js_["from"] not in names_ or spec[names_.index(js_["from"])][2] is None:
+        print("joint_split: %s はありません" % js_["from"]); continue
+    i_ = names_.index(js_["from"]); it_ = spec[i_]
+    r_, a_ = it_[2]
+    pts_ = sorted([(float(x), float(y)) for x, y in js_["cut"]])
+    cy_ = np.interp(np.arange(a_.shape[1], dtype=np.float32), [p[0] for p in pts_], [p[1] for p in pts_])[None, :]
+    yy_ = np.arange(a_.shape[0], dtype=np.float32)[:, None]
+    fe_ = max(1.0, float(js_.get("feather", 3)))
+    up_a_ = a_ * np.clip((cy_ - yy_) / fe_ + 0.5, 0, 1)
+    lo_a_ = a_ * np.clip((yy_ - (cy_ - float(js_.get("overlap", 100)))) / fe_ + 0.5, 0, 1)
+    up_ = (js_["upper"],) + it_[1:2] + ((r_, up_a_),) + it_[3:]
+    lo_ = (js_["lower"],) + it_[1:2] + ((r_.copy(), lo_a_),) + it_[3:]
+    spec[i_:i_ + 1] = [up_, lo_] if js_.get("lower_front") else [lo_, up_]
+    if js_["from"] in EXTRA_NAMES:                       # 追加で描かせた絵から分けた物は、揺れ物（extras.physics）に使える
+        EXTRA_NAMES.update([js_["upper"], js_["lower"]])
+    print("joint_split: %s -> %s（奥）・%s（手前）" % (js_["from"], *( (js_["upper"], js_["lower"]) if js_.get("lower_front") else (js_["lower"], js_["upper"]))))
+
+# ---------- レイヤーの、折れ線より上を消し、見える区間の切り口に輪郭線を引く（char.json の layer_cut_curve。書かなければ、しない = 前と同じ）
+#   [{"layer": "上腕左", "pts": [[x, y], ...]（3 倍の絵。左から右へ）, "feather": 1.5, "line_x": [x0, x1], "line_width": 9, "line_color": [R, G, B]}]
+#   折れ線の x の範囲だけで、折れ線より上を透明にする。line_x の区間だけ、切り口のすぐ下に、輪郭線を引き直す（line_color を書かなければ、
+#   折れ線の始まりのまわりの、そのレイヤーの暗い線の色）。描かせた袖の、肩の付け根の描き足しが、胴の肩の線より上へ、白いお山になって
+#   はみ出し、袖の上の線と、胴の肩の角が、段差になった（usagi）。確認の絵: 作業フォルダの _check/cut_curve_<番号>.png
+for ci_, cc_ in enumerate(CHAR.get("layer_cut_curve") or []):
+    names_ = [n_ for n_, *_ in spec]
+    if cc_["layer"] not in names_ or spec[names_.index(cc_["layer"])][2] is None:
+        print("layer_cut_curve: %s はありません" % cc_["layer"]); continue
+    j_ = names_.index(cc_["layer"])
+    cr_, ca_ = spec[j_][2]
+    pts_ = sorted([(float(x), float(y)) for x, y in cc_["pts"]])
+    h_, w_ = ca_.shape[:2]
+    xs_ = np.arange(w_, dtype=np.float32)
+    cy_ = np.interp(xs_, [p_[0] for p_ in pts_], [p_[1] for p_ in pts_])
+    yy_ = np.arange(h_, dtype=np.float32)[:, None]
+    in_x_ = (xs_ >= pts_[0][0]) & (xs_ <= pts_[-1][0])
+    fe_ = max(0.5, float(cc_.get("feather", 1.5)))
+    keep_ = np.where(in_x_[None, :], np.clip((yy_ - cy_[None, :]) / fe_ + 0.5, 0.0, 1.0), 1.0)
+    na_ = (ca_ * keep_).astype(np.float32)
+    nr_ = cr_.astype(np.float32).copy()
+    if cc_.get("line_x") and float(cc_.get("line_width", 0)) > 0:
+        lx0_, lx1_ = float(cc_["line_x"][0]), float(cc_["line_x"][1])
+        lw_ = int(round(float(cc_["line_width"])))
+        if cc_.get("line_color"):
+            lc_ = np.array(cc_["line_color"][::-1], np.float32)          # R・G・B → B・G・R
+        else:
+            px_, py_ = int(pts_[0][0]), int(np.interp(pts_[0][0], [p_[0] for p_ in pts_], [p_[1] for p_ in pts_]))
+            win_ = cr_[max(0, py_ - 30):py_ + 30, max(0, px_ - 40):px_ + 10].astype(np.float32); wa_ = ca_[max(0, py_ - 30):py_ + 30, max(0, px_ - 40):px_ + 10]
+            lum_ = win_ @ np.array([0.114, 0.587, 0.299], np.float32)
+            dk_ = (lum_ < 110) & (wa_ > 0.9)
+            lc_ = np.median(win_[dk_], axis=0) if dk_.sum() > 20 else np.array([142, 52, 102], np.float32)
+        sx_ = np.linspace(lx0_, lx1_, max(8, int(lx1_ - lx0_) // 2))
+        sy_ = np.interp(sx_, [p_[0] for p_ in pts_], [p_[1] for p_ in pts_]) + lw_ * 0.5
+        lm_ = np.zeros((h_, w_), np.uint8)
+        cv2.polylines(lm_, [np.round(np.stack([sx_, sy_], 1) * 4).astype(np.int32)], False, 255, thickness=lw_, lineType=cv2.LINE_AA, shift=2)
+        la_ = (lm_.astype(np.float32) / 255.0) * np.clip(na_ * 2.0, 0.0, 1.0)
+        nr_ = nr_ * (1.0 - la_[..., None]) + lc_[None, None, :] * la_[..., None]
+    spec[j_] = spec[j_][:2] + ((nr_, na_),) + spec[j_][3:]
+    if os.environ.get("EXTRAS_DIR"):
+        bx_ = (int(max(0, pts_[0][0] - 60)), int(max(0, min(p_[1] for p_ in pts_) - 90)), int(min(w_, pts_[-1][0] + 40)), int(min(h_, max(p_[1] for p_ in pts_) + 90)))
+
+        def on_g2_(rr, aa):
+            return (rr[bx_[1]:bx_[3], bx_[0]:bx_[2]] * aa[bx_[1]:bx_[3], bx_[0]:bx_[2], None] + 128 * (1 - aa[bx_[1]:bx_[3], bx_[0]:bx_[2], None]))
+        sh_ = np.hstack([on_g2_(cr_.astype(np.float32), ca_), np.full((bx_[3] - bx_[1], 8, 3), 255.0), on_g2_(nr_, na_)])
+        os.makedirs(os.path.join(os.environ["EXTRAS_DIR"], "_check"), exist_ok=True)
+        cv2.imwrite(os.path.join(os.environ["EXTRAS_DIR"], "_check", "cut_curve_%d.png" % ci_), cv2.resize(np.clip(sh_, 0, 255).astype(np.uint8), None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC))
+    print("layer_cut_curve: %s を折れ線で整えた（x %.0f〜%.0f）" % (cc_["layer"], pts_[0][0], pts_[-1][0]))
+
+# ---------- 指定したレイヤーの肌の色を、基準のレイヤー（顔の肌）の色にそろえる（char.json の skin_match。書かなければ、しない = 前と同じ）
+#   [{"layers": ["前腕左", "前腕右"], "ref": "輪郭ベース", "strength": 1.0, "rb_min": 5, "rg_min": 4, "lum_min": 165}]
+#   肌の画素（R − B・R − G・明るさの 3 つの条件のやわらかい重み）だけを、白（255）からの距離に倍率を掛けて、基準の肌の中央値の色へ寄せる
+#   （ハイライトが白く飛ばず、指先の淡いピンクや影の濃さの比が保たれる）。袖の白・水色・輪郭線は、重みが 0 なので変わらない。
+#   確認の絵: 作業フォルダの _check/skin_match.png（左: 顔の肌、中: 直す前、右: 直したあと）
+def skin_med_(bgr_, a_, rb_min_, rg_min_, lum_min_):
+    f_ = bgr_.astype(np.float32); b_, g_, r_ = f_[..., 0], f_[..., 1], f_[..., 2]
+    lum_ = 0.114 * b_ + 0.587 * g_ + 0.299 * r_
+    m_ = (a_ > 0.94) & (r_ > 170) & (r_ - b_ > rb_min_ + 5) & (r_ - g_ > rg_min_ + 4) & (lum_ > lum_min_ + 20)
+    return (np.median(f_[m_], axis=0) if m_.sum() > 50 else None), m_
+
+
+for sm_ in CHAR.get("skin_match") or []:
+    names_ = [n_ for n_, *_ in spec]
+    ref_n_ = sm_.get("ref", "輪郭ベース")
+    if ref_n_ not in names_ or spec[names_.index(ref_n_)][2] is None:
+        print("skin_match: 基準 %s がありません" % ref_n_); continue
+    rb_min_, rg_min_, lum_min_ = float(sm_.get("rb_min", 5)), float(sm_.get("rg_min", 4)), float(sm_.get("lum_min", 165))
+    st_ = float(sm_.get("strength", 1.0))
+    ref_bgr_, ref_m_ = skin_med_(*spec[names_.index(ref_n_)][2], rb_min_, rg_min_, lum_min_)
+    if ref_bgr_ is None:
+        print("skin_match: 基準 %s の肌が見つかりません" % ref_n_); continue
+    tiles_ = []
+    for ln_ in sm_.get("layers") or []:
+        if ln_ not in names_ or spec[names_.index(ln_)][2] is None:
+            print("skin_match: %s はありません" % ln_); continue
+        idx_ = names_.index(ln_); it_ = spec[idx_]
+        bgr_, a_ = it_[2]
+        src_bgr_, _ = skin_med_(bgr_, a_, rb_min_, rg_min_, lum_min_)
+        if src_bgr_ is None:
+            print("skin_match: %s に肌が見つかりません" % ln_); continue
+        f_ = bgr_.astype(np.float32); b_, g_, r_ = f_[..., 0], f_[..., 1], f_[..., 2]
+        lum_ = 0.114 * b_ + 0.587 * g_ + 0.299 * r_
+        w_ = (np.clip((r_ - b_ - rb_min_) / 10.0, 0, 1) * np.clip((r_ - g_ - rg_min_) / 10.0, 0, 1) * np.clip((lum_ - lum_min_) / 30.0, 0, 1) * st_)[..., None]
+        ratio_ = np.clip((255.0 - ref_bgr_) / np.maximum(255.0 - src_bgr_, 1.0), 0.45, 1.35)
+        out_ = np.clip(f_ * (1 - w_) + (255.0 - (255.0 - f_) * ratio_[None, None, :]) * w_, 0, 255).astype(np.float32)
+        spec[idx_] = it_[:2] + ((out_, a_),) + it_[3:]
+        aft_, _ = skin_med_(out_, a_, rb_min_, rg_min_, lum_min_)
+        print("skin_match: %s RGB %s -> %s（基準 %s）" % (ln_, src_bgr_[::-1].round(1).tolist(), (aft_[::-1].round(1).tolist() if aft_ is not None else None), ref_bgr_[::-1].round(1).tolist()))
+        # 確認の絵: 肌の画素のある所（手）のまわり
+        ys_, xs_ = np.where(w_[..., 0] > 0.3)
+        if len(xs_):
+            cy_, cx_ = int(np.median(ys_)), int(np.median(xs_))
+            y0_, x0_ = max(0, cy_ - 220), max(0, cx_ - 220)
+            def tile_(rr, aa):
+                c_ = rr[y0_:y0_ + 440, x0_:x0_ + 440]; al_ = aa[y0_:y0_ + 440, x0_:x0_ + 440, None]
+                t_ = np.full((440, 440, 3), 128, np.float32); t_[:c_.shape[0], :c_.shape[1]] = c_ * al_ + 128 * (1 - al_)
+                return t_
+            tiles_.append(np.hstack([tile_(bgr_, a_), np.full((440, 10, 3), 255, np.float32), tile_(out_, a_)]))
+    if tiles_ and os.environ.get("EXTRAS_DIR"):
+        rb_, ra_ = spec[names_.index(ref_n_)][2]
+        ys_, xs_ = np.where(ref_m_)
+        cy_, cx_ = int(np.median(ys_)), int(np.median(xs_))
+        face_ = np.full((440, 440, 3), 128, np.float32)
+        c_ = rb_[max(0, cy_ - 220):cy_ + 220, max(0, cx_ - 220):cx_ + 220]; al_ = ra_[max(0, cy_ - 220):cy_ + 220, max(0, cx_ - 220):cx_ + 220, None]
+        face_[:c_.shape[0], :c_.shape[1]] = c_ * al_ + 128 * (1 - al_)
+        rows_ = [np.hstack([face_, np.full((440, 10, 3), 255, np.float32), t_]) for t_ in tiles_]
+        os.makedirs(os.path.join(os.environ["EXTRAS_DIR"], "_check"), exist_ok=True)
+        cv2.imwrite(os.path.join(os.environ["EXTRAS_DIR"], "_check", "skin_match.png"), np.vstack(rows_).astype(np.uint8))
+
+# ---------- レイヤーの下の部分を、色の領域で、奥の別のレイヤーに分ける（char.json の layer_peel。書かなければ、しない = 前と同じ）
+#   [{"from": "スカート", "name": "ペチコート", "y_min": 3 倍の絵の y, "gr_max": 6, "lum_min": 150, "line_r": 5, "fill_up": 画素, "fill_feather": 画素}]
+#   y_min より下を、輪郭線（暗い線）で区切った塗りの領域に分け、領域の色（中央値）が「G − R が gr_max 以下（青くない）で、明るさが lum_min 以上」の
+#   領域（白いペチコートと、そのひだの薄紫の影）を取り出す。輪郭線は、取り出す領域にだけ接する線を取り出し、残す領域にも接する線（青いフリルの
+#   すその波線）は、手前に残す。取り出した物は、もとのレイヤーのすぐ下（奥）に入れる。fill_up: 取り出した物の上の端から、列ごとに、
+#   その少し下の色を、上へ延ばす（揺れて、手前のすそが持ち上がっても、すき間に背景が見えない）。延ばすのは、もとのレイヤーの外形の内側だけ。
+#   確認の絵: 作業フォルダの _check/peel_<番号>.png（左: 残した物、右: 取り出した物）
+for pl_ in CHAR.get("layer_peel") or []:
+    names_ = [n_ for n_, *_ in spec]
+    if pl_["from"] not in names_ or spec[names_.index(pl_["from"])][2] is None:
+        print("layer_peel: %s はありません" % pl_["from"]); continue
+    i_ = names_.index(pl_["from"]); it_ = spec[i_]
+    r_, a_ = it_[2]
+    rgb_ = r_.astype(np.float32)
+    op_ = a_ > 0.5
+    lum_ = rgb_ @ np.array([0.114, 0.587, 0.299], np.float32)          # 絵は B・G・R の順（cv2）
+    below_ = np.zeros(op_.shape, bool); below_[int(pl_["y_min"]):] = True
+    dark_ = op_ & (lum_ < float(pl_.get("line_lum", 150)))
+    n_, lab_ = cv2.connectedComponents((op_ & ~dark_ & below_).astype(np.uint8), connectivity=4)
+    take_ = np.zeros(op_.shape, bool); keep_ = np.zeros(op_.shape, bool)
+    gr_ = rgb_[..., 1] - rgb_[..., 2]
+    for k_ in range(1, n_):
+        m_ = lab_ == k_
+        if m_.sum() < 30:
+            continue
+        if np.median(gr_[m_]) <= float(pl_.get("gr_max", 6)) and np.median(lum_[m_]) >= float(pl_.get("lum_min", 150)):
+            take_ |= m_
+        else:
+            keep_ |= m_
+    keep_ |= op_ & ~dark_ & ~below_
+    # 残す物: 残す領域と、それに接する輪郭線（line_r 画素以内。青いフリルのすその波線は、太いので広めに）と、そのふちのにじみ。
+    # 取り出す物: y_min より下の、残す物でない全部（取り出す領域・その輪郭線・外のふちのにじみ）
+    lr_ = int(pl_.get("line_r", 16))
+    stay_ = keep_ | (dark_ & (cv2.dilate(keep_.astype(np.uint8), ell(2 * lr_ + 1)) > 0))
+    stay_ = stay_ | ((cv2.dilate(stay_.astype(np.uint8), ell(9)) > 0) & ~take_ & ~op_)
+    pm_ = (below_ & (a_ > 0.003) & ~stay_).astype(np.float32)
+    pa_ = a_ * pm_
+    sa_ = a_ * (1 - pm_)
+    pr_ = r_.copy()
+    fu_ = int(pl_.get("fill_up", 0))
+    if fu_ > 0:
+        # 列ごとに、上の端の少し下（明るい所だけ）の色をとり、横に大きくならした色で、上へ延ばす（列ごとの色のまま延ばすと、縦の縞になった）
+        inside_ = cv2.erode(op_.astype(np.uint8), ell(9)) > 0
+        fe_ = max(1.0, float(pl_.get("fill_feather", 20)))
+        W_ = a_.shape[1]; top_ = np.full(W_, -1, np.int32); col_ = np.zeros((W_, 3), np.float32); wt_ = np.zeros(W_, np.float32)
+        for x_ in np.where(take_.any(0))[0]:
+            ys_ = np.where(take_[:, x_])[0]; y0_ = int(ys_.min()); top_[x_] = y0_
+            band_ = ys_[(ys_ < y0_ + 60)]
+            br_ = band_[lum_[band_, x_] > np.percentile(lum_[band_, x_], 40)] if len(band_) else band_
+            if len(br_):
+                col_[x_] = rgb_[br_, x_].mean(0); wt_[x_] = 1
+        k1_ = cv2.getGaussianKernel(161, 40).ravel()
+        smc_ = np.stack([np.convolve(col_[:, c] * wt_, k1_, 'same') for c in range(3)], 1) / np.maximum(np.convolve(wt_, k1_, 'same'), 1e-3)[:, None]
+        for x_ in np.where(top_ >= 0)[0]:
+            y0_ = int(top_[x_])
+            yb_ = int(np.where(take_[:, x_])[0].max())
+            for y_ in range(max(0, y0_ - fu_), yb_):
+                if y_ >= y0_ + 4 and not (op_[y_, x_] and pa_[y_, x_] < 0.5):
+                    continue                                    # 上の端より下は、残す物（波線など）の後ろの穴だけを埋める
+                if not inside_[y_, x_] or pa_[y_, x_] > 0.99:
+                    continue
+                w_ = min(1.0, (y_ - (y0_ - fu_)) / fe_)
+                if w_ > pa_[y_, x_]:
+                    pr_[y_, x_] = smc_[x_]; pa_[y_, x_] = w_
+    spec[i_] = it_[:2] + ((r_, sa_),) + it_[3:]
+    spec.insert(i_, (pl_["name"],) + it_[1:2] + ((pr_, pa_),) + it_[3:])
+    if pl_["from"] in EXTRA_NAMES:
+        EXTRA_NAMES.add(pl_["name"])
+    if os.environ.get("EXTRAS_DIR"):
+        ys_, xs_ = np.where((a_ > 0.02) & below_)
+        if len(xs_):
+            bx_ = (max(0, xs_.min() - 40), max(0, ys_.min() - fu_ - 60), min(a_.shape[1], xs_.max() + 40), min(a_.shape[0], ys_.max() + 40))
+            def on_g_(rr, aa):
+                return (rr[bx_[1]:bx_[3], bx_[0]:bx_[2]] * aa[bx_[1]:bx_[3], bx_[0]:bx_[2], None] + 128 * (1 - aa[bx_[1]:bx_[3], bx_[0]:bx_[2], None])).astype(np.uint8)
+            sh_ = np.hstack([on_g_(r_, sa_), np.full((bx_[3] - bx_[1], 20, 3), 255, np.uint8), on_g_(pr_, pa_)])
+            os.makedirs(os.path.join(os.environ["EXTRAS_DIR"], "_check"), exist_ok=True)
+            cv2.imwrite(os.path.join(os.environ["EXTRAS_DIR"], "_check", "peel_%d.png" % (CHAR.get("layer_peel") or []).index(pl_)), sh_)   # 名前は英数字（cv2 は日本語のパスに書けない）
+    print("layer_peel: %s から %s を、すぐ下（奥）へ分けた（%d 画素）" % (pl_["from"], pl_["name"], int((pm_ > 0).sum())))
+
 LOCK_META = {}
 if os.environ.get("HAIR_LOCKS") and os.path.isfile(os.environ["HAIR_LOCKS"]):
     man_ = json.load(open(os.environ["HAIR_LOCKS"], encoding="utf-8"))
@@ -1610,6 +1825,8 @@ if os.environ.get("HAIR_LOCKS") and os.path.isfile(os.environ["HAIR_LOCKS"]):
         LOCK_META[e_["name"]] = {"g": e_["g"], "d": e_.get("d", 0), "shared": bool(e_.get("shared")),
                                  "root": [round(ox + S * e_["root"][0], 1), round(oy + S * e_["root"][1], 1)],
                                  "tip": [round(ox + S * e_["tip"][0], 1), round(oy + S * e_["tip"][1], 1)]}
+        if isinstance(e_.get("wrap"), (int, float)):
+            LOCK_META[e_["name"]]["wrap"] = float(e_["wrap"])   # 房ごとの hairWrap（hairlayers.py の層の "wrap"。書かなければ、モデルの hairWrap）
     # 下地（毛束に分ける前の髪の絵の全体）は、エンジンが、毛束と同じ「流れ」で動かす（hairBases）。流れの根元の高さと長さ（hairField）は、モデルの座標へ直す
     HAIR_BASES = {}
     if man_.get("front_base"):
@@ -1655,6 +1872,19 @@ if os.environ.get("HAIR_LOCKS") and os.path.isfile(os.environ["HAIR_LOCKS"]):
             k_ = cv2.GaussianBlur(m_.astype(np.float32), (0, 0), 4)[..., None]
             spec[j_] = spec[j_][:2] + ((hr_ * (1 - k_) + fill_ * k_, ha_),) + spec[j_][3:]
             print("head_scalp: 頭頂の肌を、後頭部の髪の色で塗った画素", int(m_.sum()))
+
+# ---------- レイヤーの上の部分を消す（char.json の layer_cut_top。書かなければ、しない = 前と同じ）
+#   [{"layer": "輪郭ベース", "y": 3 倍の絵の y, "feather": 画素}]: その高さより上を透明にする（境目は feather でぼかす）。
+#   いつも髪に隠れている頭のてっぺんの肌の輪郭線が、下を向いたとき、頭頂の髪の上から、赤い線になってのぞいた（usagi）
+for ct_ in CHAR.get("layer_cut_top") or []:
+    names_ = [n_ for n_, *_ in spec]
+    if ct_["layer"] not in names_ or spec[names_.index(ct_["layer"])][2] is None:
+        print("layer_cut_top: %s はありません" % ct_["layer"]); continue
+    j_ = names_.index(ct_["layer"])
+    cr_, ca_ = spec[j_][2]
+    ramp_ = np.clip((np.arange(ca_.shape[0], dtype=np.float32) - float(ct_["y"])) / max(1.0, float(ct_.get("feather", 20))), 0, 1)[:, None]
+    spec[j_] = spec[j_][:2] + ((cr_, ca_ * ramp_),) + spec[j_][3:]
+    print("layer_cut_top: %s の y %d より上を消した" % (ct_["layer"], ct_["y"]))
 
 # ---------- 帽子の絵の一部を、別のレイヤーに分ける（char.json の hat_parts。書かなければ、しない = 前と同じ）
 #   [{"name": レイヤー名, "box": [x0, y0, x1, y1], "cut": [x0, y0, x1, y1]}, ...]（3 倍の絵の画素）
@@ -1703,6 +1933,46 @@ for mv_ in CHAR.get("layer_order") or []:
 
 layers, alpha_of = [], {}
 PIN_PIECES = {}                          # ピンごとに分けた髪飾りの、付いている点（モデルの座標。pin_split）
+PIN_EYES_META = []                       # ピンの飾りの目（pin_eyes）。エンジンの model.pinEyes.items
+PIN_EYES_CFG = CHAR.get("pin_eyes") or None
+
+
+def pin_eyes_split_(rp_, apc_):
+    """ピンの飾り（白いうさぎ）の絵から、目（白い顔の中に離れてある、暗い小さな塊 2 つ）を取り出す。
+    返す: (目を白で埋めた絵, (目の色, 目の不透明度), 目の中心 [(x, y), (x, y)]（絵の中の座標・左から）) か None"""
+    lum_ = rp_ @ np.array([0.114, 0.587, 0.299], np.float32)
+    dark_ = ((lum_ < 210) & (apc_ > 0.5)).astype(np.uint8)
+    n_, lab_, st_, cen_ = cv2.connectedComponentsWithStats(dark_, connectivity=4)
+    if n_ < 3:
+        return None
+    big_ = 1 + int(np.argmax(st_[1:, cv2.CC_STAT_AREA]))              # いちばん大きい塊 = 外の輪郭線
+    h_, w_ = dark_.shape
+    cands_ = []
+    for j_ in range(1, n_):
+        x_, y_, ww_, hh_, ar_ = st_[j_]
+        if j_ == big_ or not (40 <= ar_ <= 1000) or x_ <= 1 or y_ <= 1 or x_ + ww_ >= w_ - 1 or y_ + hh_ >= h_ - 1:
+            continue
+        cands_.append((ar_, j_))
+    if len(cands_) < 2:
+        return None
+    js_ = sorted([j for _, j in sorted(cands_, reverse=True)[:2]], key=lambda j: cen_[j][0])
+    core_ = np.isin(lab_, js_).astype(np.uint8)
+    dil_ = cv2.dilate(core_, ell(5)) > 0
+    ring_ = (cv2.dilate(core_, ell(11)) > 0) & ~dil_ & (apc_ > 0.9)
+    bg_ = np.median(rp_[ring_], axis=0) if ring_.any() else np.array([252, 252, 253], np.float32)
+    dist_ = np.linalg.norm(rp_ - bg_[None, None, :], axis=-1)
+    ea_ = (np.clip(dist_ / 120.0, 0, 1) * dil_).astype(np.float32)
+    eb_ = np.clip((rp_ - bg_[None, None, :] * (1 - ea_[..., None])) / np.maximum(ea_[..., None], 0.05), 0, 255).astype(np.float32)
+    fill_ = cv2.inpaint(np.clip(rp_, 0, 255).astype(np.uint8), dil_.astype(np.uint8), 5, cv2.INPAINT_TELEA).astype(np.float32)
+    filled_ = np.where(dil_[..., None], fill_, rp_)
+    return filled_, (eb_, ea_), [(float(cen_[j][0]), float(cen_[j][1])) for j in js_]
+
+
+def imwrite_u_(path_, img_):
+    """日本語のパスにも書く（cv2.imwrite は、Windows で日本語のパスに書けない）"""
+    ok_, buf_ = cv2.imencode(".png", img_)
+    if ok_:
+        buf_.tofile(path_)
 comp = np.zeros((OH + PADY, OW, 3), np.float32)
 ca = np.zeros((OH + PADY, OW), np.float32)
 for i, (name, path, src, hidden, *ex) in enumerate(spec):
@@ -1753,6 +2023,17 @@ for i, (name, path, src, hidden, *ex) in enumerate(spec):
             x1, y1 = min(OW, xs_.max() + 3), min(YMAX + PADY, ys_.max() + 3)
             k_ += 1
             nm_, fn_ = "髪飾り%d" % k_, "L%03d_%d.png" % (i, k_)
+            pe_res_ = None
+            if PIN_EYES_CFG and nm_ in (PIN_EYES_CFG.get("pins") or []):
+                # char.json の pin_eyes（書かなければ、しない = 前と同じ）: ピンの飾りの目を、別のレイヤー（<名前>目）に分け、ピンの目の所は白で埋める。
+                # エンジンが、目だけを動かす（きょろきょろ・まばたき。model.pinEyes）
+                pe_res_ = pin_eyes_split_(rgb[y0:y1, x0:x1].astype(np.float32), ap_[y0:y1, x0:x1])
+                if pe_res_ is None:
+                    print("pin_eyes: %s の目が見つかりません" % nm_)
+            if pe_res_ is not None:
+                org_ = rgb[y0:y1, x0:x1].copy()
+                prgb_, (eb_, ea_), ecs_ = pe_res_
+                rgb = rgb.copy(); rgb[y0:y1, x0:x1] = np.where((ap_[y0:y1, x0:x1] > 0)[..., None], prgb_, rgb[y0:y1, x0:x1])
             cv2.imwrite(os.path.join(out, "parts", fn_), rgba(rgb[y0:y1, x0:x1], ap_[y0:y1, x0:x1]))
             layers.append(dict(id=10000 + i * 20 + k_, name=nm_, path=path, src=fn_, x=int(x0), y=int(y0) - PADY, w=int(x1 - x0), h=int(y1 - y0),
                                opacity=OP, blend=BL, clip=False, hidden=hidden))
@@ -1761,6 +2042,44 @@ for i, (name, path, src, hidden, *ex) in enumerate(spec):
             if not hidden:
                 comp = comp * (1 - ap_[..., None]) + rgb * ap_[..., None]
                 ca = ca + ap_ * (1 - ca)
+            if pe_res_ is not None:
+                ys2_, xs2_ = np.where(ea_ > 0.004)
+                ex0_, ey0_ = max(0, xs2_.min() - 2), max(0, ys2_.min() - 2)
+                ex1_, ey1_ = min(ea_.shape[1], xs2_.max() + 3), min(ea_.shape[0], ys2_.max() + 3)
+                efn_ = "L%03d_%d_eye.png" % (i, k_)
+                cv2.imwrite(os.path.join(out, "parts", efn_), rgba(eb_[ey0_:ey1_, ex0_:ex1_], ea_[ey0_:ey1_, ex0_:ex1_]))
+                layers.append(dict(id=10500 + i * 20 + k_, name=nm_ + "目", path=path, src=efn_, x=int(x0 + ex0_), y=int(y0 + ey0_) - PADY,
+                                   w=int(ex1_ - ex0_), h=int(ey1_ - ey0_), opacity=OP, blend=BL, clip=False, hidden=hidden))
+                alpha_of[nm_ + "目"] = (ea_[ey0_:ey1_, ex0_:ex1_], int(x0 + ex0_), int(y0 + ey0_) - PADY)
+                if not hidden:
+                    fa_ = np.zeros_like(ca); fa_[y0:y1, x0:x1] = ea_
+                    fc_ = np.zeros_like(comp); fc_[y0:y1, x0:x1] = eb_
+                    comp = comp * (1 - fa_[..., None]) + fc_ * fa_[..., None]; ca = ca + fa_ * (1 - ca)
+                (cx0_, cy0_), (cx1_, cy1_) = ecs_
+                PIN_EYES_META.append({"layer": nm_ + "目", "pin": nm_, "center": [round(x0 + (cx0_ + cx1_) / 2, 1), round(y0 - PADY + (cy0_ + cy1_) / 2, 1)],
+                                      "tilt": round(float(np.arctan2(cy1_ - cy0_, cx1_ - cx0_)), 4), "halfGap": round(float(np.hypot(cx1_ - cx0_, cy1_ - cy0_)) / 2, 1)})
+                print("pin_eyes: %s 目の中心 %s 傾き %.1f° 間 %.1f" % (nm_, PIN_EYES_META[-1]["center"], np.degrees(PIN_EYES_META[-1]["tilt"]), 2 * PIN_EYES_META[-1]["halfGap"]))
+                if os.environ.get("EXTRAS_DIR"):
+                    # 確認の絵: もとの絵｜目を白で埋めた絵｜目を横へずらした絵（+12, −5）｜まばたき（目ごとに、縦 0.2 倍・横 1.15 倍）
+                    apc2_ = ap_[y0:y1, x0:x1][..., None]
+                    hh2_, ww2_ = ea_.shape
+
+                    def on_(c_):
+                        return c_ * apc2_ + 128 * (1 - apc2_)
+
+                    def over_(base_, M_, am_=None):
+                        a2_ = cv2.warpAffine(ea_ if am_ is None else ea_ * am_, M_, (ww2_, hh2_)); c2_ = cv2.warpAffine(eb_, M_, (ww2_, hh2_))
+                        return base_ * (1 - a2_[..., None]) + c2_ * a2_[..., None]
+                    look_ = over_(prgb_, np.float32([[1, 0, 12], [0, 1, -5]]))
+                    lm_ = np.zeros_like(ea_); lm_[:, :int((cx0_ + cx1_) / 2)] = 1
+                    blk_ = prgb_.copy()
+                    for (cx_, cy_), am_ in (((cx0_, cy0_), lm_), ((cx1_, cy1_), 1 - lm_)):
+                        blk_ = over_(blk_, np.float32([[1.15, 0, cx_ * (1 - 1.15)], [0, 0.2, cy_ * (1 - 0.2)]]), am_)
+                    gap_ = np.full((hh2_, 6, 3), 255.0)
+                    row_ = np.hstack([on_(org_), gap_, on_(prgb_), gap_, on_(look_), gap_, on_(blk_)])
+                    os.makedirs(os.path.join(os.environ["EXTRAS_DIR"], "_check"), exist_ok=True)
+                    imwrite_u_(os.path.join(os.environ["EXTRAS_DIR"], "_check", "pin_eyes_%s.png" % nm_),
+                               cv2.resize(np.clip(row_, 0, 255).astype(np.uint8), None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC))
         print("pin_split: 髪飾りを %d 本に分けた" % k_)
         continue
     ys_, xs_ = np.where(a > 0.004)
@@ -1923,6 +2242,12 @@ for p_ in EXTRAS.get("physics", []):
         PHYS.append(e_)
 if PHYS:
     MODEL["physics"] = PHYS
+if PIN_EYES_META:
+    # ピンの飾りの目（エンジンの model.pinEyes）。左から side −1・1
+    for k2_, it2_ in enumerate(sorted(PIN_EYES_META, key=lambda e: e["center"][0])):
+        it2_["side"] = -1 if k2_ == 0 else 1
+        it2_["rx"], it2_["ry"] = PIN_EYES_CFG.get("rx", 14), PIN_EYES_CFG.get("ry", 8)
+    MODEL["pinEyes"] = dict({k_: v_ for k_, v_ in PIN_EYES_CFG.items() if k_ not in ("pins", "rx", "ry")}, items=PIN_EYES_META)
 if PIN_PIECES:
     MODEL["rigidPins"] = {n_: {"anchor": c_, "follow": cover_clump_(*c_)} for n_, c_ in PIN_PIECES.items()}
     # pin_frames（書かなければ前と同じ）: {"髪飾り1": {"surf": "side", "z": 0.28, "zx": 0.65}} のように、ピンごとの板の動かし方を足す・上書きする
@@ -2025,9 +2350,9 @@ if KEY_MOUTH and KEY_MOUTH_IMG:
 # eyeLineClip: true で、下まつげ・目尻の線・二重の線を、顔の輪郭の内側だけに描く（奥の目が輪郭をまたぐキャラ。書かなければ前と同じ）
 # diffAttach: {"涙": "eye", "汗": "eye"} のように、表情の差分を、目と同じ動きにする（目のすぐ下に描いた涙・汗の粒。書かなければ、肌の面）
 # hairWrap: 後ろの房を、形を保ったまま、頭のまわりを回る塊として動かす強さ（0〜1。エンジンの HAIR_WRAP。頭の横に大きく張り出した房があるキャラ）
-# bodyTurn3d・legCurve・hipLean・hipStatic・mouseRoll・headSpring: 体のひねり・脚の重心・首のかしげ・頭の追いかけ方（エンジンの同じ名前の項目。書かなければ前と同じ）
+# bodyTurn3d・legCurve・hipLean・hipStatic・mouseRoll・headSpring・bodyY・legIK: 体のひねり・脚の重心・首のかしげ・頭の追いかけ方（エンジンの同じ名前の項目。書かなければ前と同じ）
 for k_ in ("browAmp", "browTint", "lashOver", "lidShadow", "expr", "exprHide", "pinAttach", "mouthKeySharp", "keyMouthShapes", "noseAxis", "hairWrap", "diffAttach", "eyeLineClip", "hatDome",
-           "bodyTurn3d", "legCurve", "hipLean", "hipStatic", "mouseRoll", "headSpring"):
+           "bodyTurn3d", "legCurve", "hipLean", "hipStatic", "mouseRoll", "headSpring", "bodyY", "legIK"):
     if CHAR.get(k_) is not None:
         MODEL[k_] = CHAR[k_]                        # 眉の動きの大きさ、キャラごとの表情の足し・上書き。pinAttach: 髪飾りの動き（"skin" = 頭の面に沿う）
 if CHAR.get("iris_hl_split"):
