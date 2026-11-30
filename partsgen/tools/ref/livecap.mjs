@@ -29,7 +29,7 @@ const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf(n); if (i < 0) return d; const v = args[i + 1]; args.splice(i, 2); return v; };
 const flag = (n) => { const i = args.indexOf(n); if (i < 0) return false; args.splice(i, 1); return true; };
 const extraQ = opt('--q', ''), SIZE = +opt('--size', 900), FPS = +opt('--fps', 30), PROBE = flag('--probe');
-const [model = 'kurage02', outDir, scriptArg = 'mouse'] = args;
+const [model = 'usagi', outDir, scriptArg = 'mouse'] = args;
 if (!outDir) { console.log('使い方: livecap.mjs <モデル名> <出力フォルダ> <台本>'); process.exit(1); }
 if (!CHROME) { console.log('NG Chrome / Edge が見つかりません'); process.exit(1); }
 

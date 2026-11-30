@@ -1,6 +1,6 @@
 // エンジンの計測（?probe=1）を、姿勢ごとに読む。今の姿勢で、頭の輪郭・あご先・瞳・鼻・口が、モデルの座標のどこへ行くか。
 //
-//   node partsgen/tools/ref/probe.mjs <モデル名> "<指定>" ["<指定>" …]      例: node …/probe.mjs kurage02 "yaw=0" "yaw=30" "yaw=30&mouthFit=0"
+//   node partsgen/tools/ref/probe.mjs <モデル名> "<指定>" ["<指定>" …]      例: node …/probe.mjs usagi "yaw=0" "yaw=30" "yaw=30&mouthFit=0"
 //
 // 1 行に 1 姿勢ぶんの JSON を出す: { q, top, chin, e: {R, L}, nose, mouth, mouthL, mouthR, pts, R0, HX }
 // 顔のパーツの位置関係（正面からのずれ ÷ 両目の間隔）を、姿勢ごとに数字で比べるためのもの（WORKFLOW.md の「横を向いたときの鼻と口」）。

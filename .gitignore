@@ -24,12 +24,12 @@ desktop.ini
 .idea/
 
 # 自分で作ったモデル・設定・起動用の bat（公開リポジトリへ、うっかり入れない。入れるときは git add -f）
-# 同梱のモデルは kurage02 と chiwa の 2 体
+# 同梱のモデルは usagi の 1 体（設定 char.json・指示文 prompts/・元の絵 src.png も入れる）
 models/*/
-!models/kurage02/
-!models/chiwa/
+!models/usagi/
 partsgen/chars/*/
 !partsgen/chars/_template/
-!partsgen/chars/kurage02/
-!partsgen/chars/chiwa/
+!partsgen/chars/usagi/
+# usagi の作業ノート（助言・記録・計画）は入れない
+partsgen/chars/usagi/*.md
 start_*.bat

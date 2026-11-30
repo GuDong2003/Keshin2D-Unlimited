@@ -125,7 +125,7 @@ def main():
         except (AttributeError, ValueError):
             pass
     ap = argparse.ArgumentParser(description="Keshin2D をブラウザで開く")
-    ap.add_argument("--model", default="kurage02", help="開くモデル（models/ の中のフォルダ名。既定 kurage02）")
+    ap.add_argument("--model", default="usagi", help="開くモデル（models/ の中のフォルダ名。既定 usagi）")
     ap.add_argument("--port", type=int, default=8770, help="使うポートの番号（既定 8770。使われていれば次の番号）")
     ap.add_argument("--query", default="hair=1", help="URL に足す指定（既定 hair=1）")
     ap.add_argument("--no-browser", action="store_true", help="ブラウザを開かない")

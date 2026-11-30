@@ -1,5 +1,5 @@
 {
- "_comment": "char.json に \"format\": 2 と書いたとき（Keshin2D Unlimited の書き方）の、書かなかった項目の初期値。値は usagi で決めた物（全身・ふわふわの動き・顔の仕上げ・カメラの口）。char.json に同じ項目を書けば、書いた値が勝つ（中が {…} の項目は、書いた中の項目だけ入れ替わる）。null と書くと、その項目を使わない。\"format\" を書かないキャラ（前の書き方・同梱の kurage02・chiwa）には効かない（前と同じ）。読むのは partsgen/tools/charfmt.py",
+ "_comment": "char.json に \"format\": 2 と書いたとき（Keshin2D Unlimited の書き方）の、書かなかった項目の初期値。値は usagi で決めた物（全身・ふわふわの動き・顔の仕上げ・カメラの口）。char.json に同じ項目を書けば、書いた値が勝つ（中が {…} の項目は、書いた中の項目だけ入れ替わる）。null と書くと、その項目を使わない。読むのは partsgen/tools/charfmt.py",
  "bodyY": {"up": 82, "down": 135, "pitchScale": 20, "lrDip": 54, "lrRef": 150, "shakeDip": 42, "nodKick": 48, "breath": 18, "f": 1.85, "d": 0.5},
  "headSpring": {"f": 2.5, "d": 0.9},
  "mouseRoll": 0.7,

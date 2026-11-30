@@ -12,8 +12,7 @@
 #   ]
 #   {"op": "hair"} を書かなければ、処理の種類ごとの、前と同じ所で行う（OPS_PRE_KINDS は髪の前、OPS_POST_KINDS は髪のあと）。
 #   番号（関数の第 2 引数）は、同じ種類の処理の中での順番（0 から）。確認の絵の名前（_check/split_0.png など）に使う。
-# 前の書き方（underlay・split・… を、種類ごとの別の項目に書く）も、そのまま使える（このとき、行う順は、下の種類の順 = 前と同じ）。
-#   layer_ops と、前の書き方は、一緒に書けない（どちらの順で行うかが、わからないので）。前の書き方は、migrate_char.py で layer_ops に移せる。
+# 前の書き方（underlay・split・… を、種類ごとの別の項目に書く）は、もう読まない（書いてあれば、止まって知らせる。layer_ops に書き直す）。
 
 OPS_PRE_KINDS = ("underlay", "split", "joint_split", "layer_cut_curve", "layer_inpaint", "skin_match", "sclera_soft", "layer_peel")
 OPS_POST_KINDS = ("layer_cut_top", "hat_parts", "layer_order")
@@ -30,19 +29,10 @@ def load_layer_ops_():
 
 def layer_ops_list_(char):
     """char.json から、(髪より前の処理, 髪のあとの処理) を作る。どちらも [(種類, 設定, 番号), ...]"""
-    legacy = [k for k in OPS_PRE_KINDS + OPS_POST_KINDS if char.get(k)]
-    if char.get("layer_ops") is not None:
-        if legacy:
-            sys.exit("char.json: layer_ops と、前の書き方の %s は、一緒に書けません（migrate_char.py で layer_ops に移すか、どちらかを消します）" % "・".join(legacy))
-        ops = list(char["layer_ops"])
-    else:
-        ops = []
-        for k in OPS_PRE_KINDS + ("hair",) + OPS_POST_KINDS:
-            if k == "hair":
-                ops.append({"op": "hair"})
-            elif char.get(k):
-                v = char[k]
-                ops += [dict(e, op=k) for e in ([v] if isinstance(v, dict) else v)]
+    legacy = [k for k in OPS_PRE_KINDS + OPS_POST_KINDS if k in char]
+    if legacy:
+        sys.exit("char.json: 前の書き方の %s は、もう読みません。layer_ops に、行う順に {\"op\": \"<種類>\", ...} で書き直します（WORKFLOW.md の「レイヤーの後処理を、行う順に並べる」）" % "・".join(legacy))
+    ops = list(char.get("layer_ops") or [])
     bad = [o.get("op") for o in ops if o.get("op") != "hair" and o.get("op") not in LAYER_OP_FUNCS]
     if bad:
         sys.exit("char.json の layer_ops: 知らない処理 %s（使えるのは %s と hair）" % ("・".join(map(str, bad)), "・".join(sorted(LAYER_OP_FUNCS))))

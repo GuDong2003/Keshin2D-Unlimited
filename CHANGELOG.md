@@ -3,6 +3,18 @@
 このプロジェクトの主な変更を記録します。
 All notable changes to this project are recorded here.
 
+## Keshin2D Unlimited（未公開 / Unreleased）
+
+もとにした Keshin2D 0.1.0（下）から分けた版です。 / Split from Keshin2D 0.1.0 (below).
+
+- 全身のモデル・ふわふわの動き・顔の仕上げを、標準（`char.json` の `"format": 2` の初期値）にした。 / Full-body models, soft bouncy motion and face finishing are the standard (`"format": 2` defaults).
+- エンジン（`js/`）と書き出しの道具（`partsgen/tools/build/`）を、役割ごとのファイルに分けた。レイヤーの後処理は `layer_ops`、揺れ物は名前つきの初期値（`"preset"`）。 / The engine and the export tools are split into files by role; layer post-processing is `layer_ops`, physics uses named presets.
+- 同梱のモデルを、うさぎ（`usagi`）だけにした（もとの kurage02・chiwa は入れていない）。 / The only bundled model is usagi (kurage02 and chiwa are not included).
+
+## もとにした版 / Original
+
+以下は、ろてじんさんの [Keshin2D](https://github.com/rotejin/Keshin2D) の記録です。 / The entries below are from rotejin's Keshin2D.
+
 ## [0.1.0] - 2026-11-25
 
 最初の公開版です。 / First public release.

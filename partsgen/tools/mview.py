@@ -2,7 +2,7 @@
 """mview.py <モデルのフォルダ> <出力.png> <倍率> <レイヤー名> [<レイヤー名>+<レイヤー名> ...]
 
 モデル（models/<名前>）のレイヤーを、名前で指定して、緑がかった灰色の背景に並べる。+ でつないだ名前は、重ねて 1 コマにする。
-  例: mview.py models/kurage02 out.png 0.5 輪郭ベース 帽子 前髪下地+前房01
+  例: mview.py models/usagi out.png 0.5 輪郭ベース 上腕左 スカート+ペチコート
 レイヤーの名前は、model.json の layers の name。
 """
 import sys, os, json, numpy as np, cv2

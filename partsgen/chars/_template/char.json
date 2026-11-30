@@ -1,6 +1,10 @@
 {
- "_comment": "新しいキャラの出発点。chars/<キャラ名>/ へ写して使う。道具（eye.py・build.py・build2.py）は環境変数 CHARCFG でこのファイルを読む（pipeline.py が渡す）",
+ "_comment": "新しいキャラの出発点。chars/<キャラ名>/ へ写して使う。道具（eye.py・build.py・build2.py）は環境変数 CHARCFG でこのファイルを読む（pipeline.py が渡す）。\"format\": 2 = Unlimited の書き方（書かない項目は初期値。partsgen/tools/charfmt.py）",
  "_todo": [
+  "Unlimited の書き方（\"format\": 2）: 書かない項目は partsgen/tools/build/format2_defaults.json の値（usagi で決めた、体の上下 bodyY・頭の追いかけ方 headSpring・腰と脚・体のひねり bodyTurn3d・カメラの口 camMouth・下まつげ keyEyeUnderFade・髪の回り込み hairWrap・瞳の動き eyeTune・口のキーの歯消し key_mouth_no_teeth と明るさ key_mouth_lighten・瞳の光 iris_hl_split・alpha_full）になる。変えたい所だけ書く（中が {…} の項目は、書いた中の項目だけ入れ替わる）。使わない項目は null、歯を見せる絵柄なら key_mouth_no_teeth: false。WORKFLOW.md の「Unlimited の書き方」",
+  "段階 6・6b（レイヤーの後処理）: 腕・脚を関節で分ける・胴を腕の下へ延ばす・スカートからペチコートを分ける・肌の色をそろえる・白目のふちをなじませる、などは、layer_ops に、行う順に 1 本で書く（[{\"op\": \"joint_split\", …}, …, {\"op\": \"hair\"}, {\"op\": \"layer_cut_top\", …}]）。種類ごとの書き方と確認の絵は WORKFLOW.md の「レイヤーの後処理を、行う順に並べる」と「全身」",
+  "段階 6b（揺れ物）: extras.physics には、名前つきの初期値 \"preset\"（skirt_outer・skirt_petticoat・arm_upper・arm_fore・ribbon・charm・lop_ear。partsgen/tools/build/physics_presets.json）を書き、キャラで違う所（layers・pivot・at・parent・label など）だけ足す",
+  "全身のキャラ（もとの絵に脚がある・脚を描き足す）: WORKFLOW.md の「全身」のとおり body_ymax・legIK（脚の付け根・ひざ・足首の座標）・tune.bodyTurn・tune.legSway を書く（どれも形に依るので、初期値には入れていない）。胸から上だけのキャラは書かない",
   "段階 1（PY fidelity の前）: src_face_box（src.png の中の、頭の範囲）と base_face_box（00_base.png = 1024×1536 の中の、頭の範囲）を足す。どちらも [x0, y0, x1, y1] で、髪・髪飾り・アホ毛まで入れ、縦横の比をそろえる（grid.py の目盛りで読む）。書かないと、00_base は、下の build.seed_head・hair.head_r（kurage02 の値）で切り出されて、頭が切れる",
   "段階 0: talkDemo（「口パクデモ」のせりふ。キャラの名前を名乗るせりふに）。pad_top（頭頂より上へ大きく出る物が無ければ、消してよい）",
   "段階 1（元の絵の小物が小さいとき・基準画像を直すとき）: job_inputs（{\"00\": {\"src\": \"src\", \"items\": \"items\"}} のように、00 に渡す絵を足す）。小物を拡大して並べた見本は partsgen/tools/refsheet.py、良いと言われた絵の小さな 1 か所だけを直した見本は partsgen/tools/refpatch.py で作る（WORKFLOW.md の段階 1）",
@@ -41,6 +45,7 @@
   "段階 6（目。fidscale.py の目の拡大を、正方形の範囲で）: 目頭・目尻で、まつげの帯の先の上・外に、白目のかけらが出たら \"key_eye_trim\": true。二重の線が、基準画像より赤く濃いなら \"key_eye_crease_tint\": [R, G, B]（基準画像の線の色）。eye_marks で分けた印が、基準画像とずれていたら \"shift\": [[dx, dy], …]",
   "段階 5b（房を組むとき）: 細い房・小さい房だけが縮む・伸びるなら hair.<部分> に \"lock_scale\": false。黒と白のように 2 色の髪は hair.tone_ref・tone_mask を書かない。描かせた絵から、使う房だけを選ぶのは partsgen/tools/hairpick.py。頭のふちを覆う房が無い側に、下地のにじみが見えたら front.top_cut を下げる（例 0.8）"
  ],
+ "format": 2,
  "iris_hue": [
   150,
   275
@@ -337,12 +342,6 @@
   }
  },
  "talkDemo": "こんにちは、＜なまえ＞です。きょうも いちにち、よろしくおねがいします。えへへ、うまく しゃべれてるかな。みてくれて、ありがとー。",
- "eyeTune": {
-  "puru": 1,
-  "lens": 1,
-  "shimmer": 1,
-  "gazeBounce": 1
- },
  "hair": {
   "clumps": {
    "each": true

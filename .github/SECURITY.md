@@ -10,7 +10,7 @@
 
 このリポジトリの **Security** タブ → **Report a vulnerability** から、非公開で報告してください（GitHub の Private vulnerability reporting）。
 
-この方法が使えない場合は、作者の X（[@rotejin](https://x.com/rotejin)）に DM で連絡してください。
+この方法が使えない場合は、作者の X（[@kakowara24](https://x.com/kakowara24)）に DM で連絡してください。
 
 書いてほしいこと:
 
@@ -47,6 +47,6 @@
 
 ## English
 
-Please do not post vulnerability details in public issues. Use **Security → Report a vulnerability** (GitHub private vulnerability reporting) in this repository. If that is not possible, send a direct message to [@rotejin](https://x.com/rotejin) on X.
+Please do not post vulnerability details in public issues. Use **Security → Report a vulnerability** (GitHub private vulnerability reporting) in this repository. If that is not possible, send a direct message to [@kakowara24](https://x.com/kakowara24) on X.
 
 The viewer makes no outside network connections: it loads only files served from the same place (`js/`, `models/`, `vendor/`), and uses no CDN. Webcam frames are used only inside the browser, by the bundled, unmodified MediaPipe files, to estimate head pose; microphone audio is used only inside the browser for volume and vowel detection. Neither is recorded, stored or uploaded. Only tuning values and the view position are saved, in the browser's localStorage. `tools/serve.py` uses only the Python standard library, listens on 127.0.0.1 only and serves the repository folder read-only. No executables are bundled. The character tools in `partsgen/` run only when you make a new character: they can download Real-ESRGAN from its GitHub releases, start the Codex CLI installed on your PC, and start headless Chrome or Edge with a dedicated profile.

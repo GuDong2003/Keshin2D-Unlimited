@@ -58,8 +58,7 @@ body:
     attributes:
       label: モデル / Model
       options:
-        - クラゲちゃん（kurage02）
-        - チワちゃん（chiwa）
+        - うさぎ（usagi）
         - 自分で作ったモデル / My own model
         - モデルに関係しない / Not related
     validations:
@@ -71,7 +70,7 @@ body:
       label: 開き方 / How you opened it
       options:
         - start.bat / start.sh / tools/serve.py
-        - デモのページ（GitHub Pages） / The demo page
+        - GitHub Pages などに置いたページ / A page on static hosting (GitHub Pages etc.)
         - OBS のブラウザソース / OBS browser source
         - その他 / Other
     validations:
@@ -101,7 +100,7 @@ body:
       options:
         - ZIP をダウンロード / Downloaded ZIP
         - git clone
-        - 入手していない（デモのページだけ） / Not downloaded (demo page only)
+        - 入手していない（置かれたページだけ） / Not downloaded (hosted page only)
     validations:
       required: false
 

@@ -23,7 +23,7 @@ import { closeChrome, CHROME, profDir, CHROME_FLAGS, RENDER_FLAGS, lowPriority }
 lowPriority();   // PC を重くしない: 優先度を下げてから Chrome を起動する（chromeclose.mjs に経緯）
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const [model = 'kurage02', outDir = path.join(tmpdir(), 'uicheck'), extra = ''] = process.argv.slice(2);
+const [model = 'usagi', outDir = path.join(tmpdir(), 'uicheck'), extra = ''] = process.argv.slice(2);
 if (!CHROME) { console.log('NG Chrome / Edge が見つかりません（環境変数 AVATAR_CHROME で、実行ファイルを指定できます）'); process.exit(1); }
 await mkdir(outDir, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

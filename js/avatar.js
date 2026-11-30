@@ -61,8 +61,8 @@ ST.mirror = true;
 const status = (t) => { $('#status').textContent = t; };
 
 // ---- 読み込み --------------------------------------------------------------
-// モデルの名前。URL の ?model=名前 で切り替える（models/<名前>/ を読む。既定は kurage02）
-const MODEL_NAME = (q.get('model') || 'kurage02').replace(/[^A-Za-z0-9_\-]/g, '');
+// モデルの名前。URL の ?model=名前 で切り替える（models/<名前>/ を読む。既定は usagi）
+const MODEL_NAME = (q.get('model') || 'usagi').replace(/[^A-Za-z0-9_\-]/g, '');
 const MODEL_DIR = 'models/' + MODEL_NAME;
 const model = await (await fetch(MODEL_DIR + '/model.json')).json();
 // モデルごとの調整の初期値（model.json の tune）。あれば既定値を置き換える。「調整を初期値に戻す」もこの値へ戻る

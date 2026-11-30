@@ -62,25 +62,21 @@ jobs:
           for i in $(seq 1 40); do curl -sf http://127.0.0.1:8790/models/index.json && break; sleep 0.5; done
           echo
           curl -sf -o /dev/null http://127.0.0.1:8790/index.html
-          curl -sf -o /dev/null http://127.0.0.1:8790/models/chiwa/model.json
+          curl -sf -o /dev/null http://127.0.0.1:8790/models/usagi/model.json
           cat "$RUNNER_TEMP/serve.log"
 
-      - name: Drive the viewer in headless Chrome (kurage02)
+      - name: Drive the viewer in headless Chrome (usagi)
         continue-on-error: true
-        run: node partsgen/tools/uicheck.mjs kurage02 "$RUNNER_TEMP/ui/kurage02" 2>&1 | tee "$RUNNER_TEMP/ui_kurage02.log"
-
-      - name: Drive the viewer in headless Chrome (chiwa)
-        continue-on-error: true
-        run: node partsgen/tools/uicheck.mjs chiwa "$RUNNER_TEMP/ui/chiwa" 2>&1 | tee "$RUNNER_TEMP/ui_chiwa.log"
+        run: node partsgen/tools/uicheck.mjs usagi "$RUNNER_TEMP/ui/usagi" 2>&1 | tee "$RUNNER_TEMP/ui_usagi.log"
 
       - name: Essential items
         run: |
           bad=0
-          for m in kurage02 chiwa; do
+          for m in usagi; do
             log="$RUNNER_TEMP/ui_$m.log"
             echo "== $m: $(grep -c '^ok ' "$log") ok / $(grep -c '^NG ' "$log") NG"
             grep '^NG ' "$log" || true
-            for want in "ok 読み込みが終わる" "ok スクリプトのエラーが出ていない" "ok コンソールの警告・エラー、読み込みの失敗が無い" "ok モデルを選ぶ欄に、一覧のモデルが出て" "ok 外への通信が無い"; do
+            for want in "ok 読み込みが終わる" "ok スクリプトのエラーが出ていない" "ok コンソールの警告・エラー、読み込みの失敗が無い" "ok 外への通信が無い"; do
               grep -q "^$want" "$log" || { echo "MISSING: $want"; bad=1; }
             done
           done

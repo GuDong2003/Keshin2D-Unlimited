@@ -10,7 +10,7 @@
 
 ## 質問・不具合の報告
 
-[Issue](https://github.com/rotejin/Keshin2D/issues/new/choose) から、内容に合うテンプレートを選んでください。
+[Issue](https://github.com/sa2kiryo/Keshin2D-Unlimited/issues/new/choose) から、内容に合うテンプレートを選んでください。
 
 - **不具合の報告**: 開かない、動きや表示がおかしい
 - **キャラクター作りの相談**: `partsgen/` の道具で、キャラを作るときにうまくいかない
@@ -20,14 +20,14 @@
 
 ## 作者への連絡
 
-Issue に合わない連絡は、作者の X（[@rotejin](https://x.com/rotejin)）へどうぞ。不具合や質問は、同じことで困った人も見られるように、なるべく Issue にお願いします。
+Issue に合わない連絡は、<https://unlimited.prompton.io/> か、作者の X（[@kakowara24](https://x.com/kakowara24)）へどうぞ。不具合や質問は、同じことで困った人も見られるように、なるべく Issue にお願いします。
 
 ## 書いてほしいこと
 
 - OS（例: Windows 11 24H2）
 - ブラウザとバージョン（Chrome は、右上の ︙ → ヘルプ → Google Chrome について）
-- どのモデルか（クラゲちゃん／チワちゃん／自分で作ったモデル）
-- 開き方（`start.bat`・`start.sh`・`tools/serve.py`／デモのページ／OBS のブラウザソース）
+- どのモデルか（うさぎ／自分で作ったモデル）
+- 開き方（`start.bat`・`start.sh`・`tools/serve.py`／GitHub Pages などに置いたページ／OBS のブラウザソース）
 - ZIP でダウンロードしたか、`git clone` したか
 - 起きたことと、その手順。表示されたメッセージ（`start.bat` の黒い画面、パネルの「動かし方」の下の文字、ブラウザのコンソール）
 
@@ -41,4 +41,4 @@ Issue は誰でも見られます。スクリーンショットやファイル�
 
 ## English
 
-Support is best-effort. Please check [Troubleshooting](../README.en.md#troubleshooting) in the English README first, then open an [issue](https://github.com/rotejin/Keshin2D/issues/new/choose) with your operating system, browser and version, the model you used, how you opened it (`start.bat`, the demo page or OBS) and the steps to reproduce. Questions in English are welcome. Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). For anything else, contact the author on X: [@rotejin](https://x.com/rotejin).
+Support is best-effort. Please check [Troubleshooting](../README.en.md#troubleshooting) in the English README first, then open an [issue](https://github.com/sa2kiryo/Keshin2D-Unlimited/issues/new/choose) with your operating system, browser and version, the model you used, how you opened it (`start.bat`, a page on static hosting such as GitHub Pages, or OBS) and the steps to reproduce. Questions in English are welcome. Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). For anything else, contact the author at <https://unlimited.prompton.io/> or on X: [@kakowara24](https://x.com/kakowara24).

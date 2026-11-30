@@ -1,6 +1,6 @@
 # AI 向けの作業手引き
 
-このリポジトリで作業するコーディング AI のための手引きです。人向けの使い方は `README.md` にあります。
+このリポジトリ（Keshin2D Unlimited。ろてじんさんの Keshin2D をもとにした版）で作業するコーディング AI のための手引きです。人向けの使い方は `README.md` にあります。
 
 このリポジトリの目的は 2 つです。
 
@@ -21,10 +21,13 @@
 
 - **起動**: `python tools/serve.py`（`start.bat`・`start.sh`）。`--model <名前>`・`--port <番号>`・`--no-browser`。`index.html` を直接開いても、動かない（ファイルからの読み込みを、ブラウザが止める）。
 - **Python** は、仮想環境（`.venv`）で、`-I` を付けて実行する（`./.venv/Scripts/python.exe -I partsgen/tools/pipeline.py …`。Windows 以外は `./.venv/bin/python`）。ビューアと `tools/serve.py`・`tools/check_repo.py` は、標準ライブラリだけで動く。
-- **同梱のモデルは `kurage02` と `chiwa`。** `models/<名前>/` は、道具（`pipeline.py model <名前>`）が、`partsgen/chars/<名前>/char.json` から書き出した物。手で書き換えない（直すのは `char.json`）。書き出しには、元の絵と、描かせた絵のある作業フォルダが要る（リポジトリには入っていない）。
-- **自分で作ったモデル・設定・起動用の bat は、git に入れない**（`.gitignore` で外してある。`models/<名前>/`・`partsgen/chars/<名前>/`・`start_<名前>.bat`）。
+- **同梱のモデルは `usagi` の 1 体。** `models/<名前>/` は、道具（`pipeline.py model <名前>`）が、`partsgen/chars/<名前>/char.json` から書き出した物。手で書き換えない（直すのは `char.json`）。書き出しには、描かせた絵のある作業フォルダが要る（リポジトリには入っていない。usagi の元の絵 `src.png` だけは入っている）。**usagi の絵は、プログラムの MIT とは別の条件（README の「ライセンス」）。**
+- **自分で作ったモデル・設定・起動用の bat は、git に入れない**（`.gitignore` で外してある。`models/<名前>/`・`partsgen/chars/<名前>/`・`start_<名前>.bat`）。usagi の作業ノート（`partsgen/chars/usagi/*.md`）も入れない。
+- **親のリポジトリ（`origin` = ろてじんさんの `rotejin/Keshin2D`）には、push しない。**
 - **`vendor/` の中は変えない**（同梱した外部の物。チェックサムと合わなくなる）。
-- **新しい動きは、モデルの設定に書いたときだけ効く項目にする。** 書かなければ、前と同じ動き・同じ書き出しになるようにする（同梱の 2 体が変わらないことを、下の方法で確かめる）。
+- **書き方の版**: `char.json` には `"format": 2` を書く（無いと、道具が止まる）。書かない項目には、Unlimited の初期値（`partsgen/tools/build/format2_defaults.json`。usagi で決めた全身・ふわふわの動き・顔の仕上げ）が入る（`partsgen/tools/charfmt.py`）。もとの Keshin2D の書き方（互換モード）は外した。
+- **新しい動きは、モデルの設定に書いたときだけ効く項目にする。** 書かなければ、前と同じ動き・同じ書き出しになるようにする（usagi が変わらないことを、下の方法で確かめる）。標準にする動きは、確かめてから `format2_defaults.json` に入れる。
+- **キャラに依る名前・値は、道具（`partsgen/tools/`）とエンジン（`js/`）に書かない。** `char.json` にだけ書く。レイヤーの後処理は `layer_ops`（1 つの処理 = `partsgen/tools/build/ops/<種類>.py` の関数 1 つ）、揺れ物は `"preset"`（`partsgen/tools/build/physics_presets.json`）。
 - **文字コードと改行**: UTF-8（BOM なし）・LF。`.bat` は英数字だけ・CRLF（cmd.exe が、ほかの文字を読み違える）。`.ps1` は BOM 付き・CRLF。
 - 文書を変えたら、`README.md` と `README.en.md` をそろえる。作り方や確かめ方を変えたら、`partsgen/WORKFLOW.md`・`MASTER_PROMPT.md`・`KNOWHOW.md`・ひな形（`partsgen/chars/_template/`）も直す。
 - コミットは、利用者に頼まれてから行う。
@@ -35,7 +38,8 @@
 
 `partsgen/MASTER_PROMPT.md` が、利用者から渡される指示文です。その「最初に読むもの」のとおりに、`partsgen/WORKFLOW.md`（手順の全部）と `partsgen/KNOWHOW.md`（品質の基準・確かめ方・失敗と直し方）を、全部読んでから始めてください。
 
-- 設定の出発点は `partsgen/chars/_template/`、手本は `partsgen/chars/kurage02/`、絵 1 枚から通した例は `partsgen/chars/chiwa/`（`NOTES.md` に、見たこと・測った数字・値の決め方・つまずいた所）。
+- 設定の出発点は `partsgen/chars/_template/`（`"format": 2`）、手本は `partsgen/chars/usagi/`（`char.json`・`prompts/`・元の絵 `src.png`。全身・ふわふわ）。全身のキャラは `partsgen/WORKFLOW.md` の「全身」（脚の描き足し・関節で分ける・`legIK`・揺れ物の初期値）。
+- 手順書の中の `kurage02`・`chiwa` などは、もとの Keshin2D と、開発中に作ったキャラの名前（このリポジトリには入っていない）。そこに書いた値と経緯は、例として読む。
 - 準備ができているかは `pipeline.py check` で確かめる。道具は Windows でしか確かめていない。
 - 人が見て決める所（基準の絵が、そのキャラに見えるか。髪のデザインの案。動かしたときの感触）では、止まって、絵を見せて、選んでもらう。
 
@@ -44,9 +48,9 @@
 | 変えた物 | 確かめること |
 |---|---|
 | どれでも | `python tools/check_repo.py` が全部 ok（JSON・モデルの絵のそろい方・チェックサム・文書のリンク・サーバーの起動。ブラウザは使わない） |
-| ビューア・エンジン（`index.html`・`js/`） | `node partsgen/tools/uicheck.mjs kurage02 <出力フォルダ>` と `chiwa` が全部 ok（40 項目。画面の操作を、ヘッドレスの Chrome で実際に動かす） |
-| エンジンの動き | 変える前とあとで、同梱のモデルの決まった姿勢を撮って、画素で比べる（`partsgen/tools/regress.py shoot <モデル> <出力>` → `compare <前> <あと>`。乱数を使う `demo_*` の 3 枚のほかは、同じになるはず） |
-| 道具（`partsgen/tools/`） | 同梱のモデルを、別名で書き出し直して（`pipeline.py model <名前> <名前>_t`）、`models/<名前>/` と、ファイルごとに比べる（作業フォルダがある PC でだけ、できる。試しの `models/<名前>_t/` と `start_<名前>_t.bat` は、あとで消す） |
+| ビューア・エンジン（`index.html`・`js/`） | `node partsgen/tools/uicheck.mjs usagi <出力フォルダ>` が全部 ok（40 項目。画面の操作を、ヘッドレスの Chrome で実際に動かす。カメラの無い PC では、カメラの項目だけ落ちる） |
+| エンジンの動き | 変える前とあとで、usagi の決まった姿勢を撮って、画素で比べる（`partsgen/tools/regress.py shoot <モデル> <出力>` → `compare <前> <あと>`。乱数を使う `demo_*` の 3 枚のほかは、同じになるはず） |
+| 道具（`partsgen/tools/`） | usagi を、別名で書き出し直して（`pipeline.py model usagi usagi_t`）、`models/usagi/` と、ファイルごとに比べる（usagi の作業フォルダがある PC でだけ、できる。試しの `models/<名前>_t/` と `start_<名前>_t.bat` は、あとで消す） |
 
 くわしくは `partsgen/WORKFLOW.md` の「回帰テスト」。
 

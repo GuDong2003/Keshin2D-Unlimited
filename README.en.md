@@ -1,27 +1,24 @@
-# Keshin2D
+# Keshin2D Unlimited
 
 <p align="center"><a href="README.md">日本語</a> | <strong>English</strong></p>
 
 <p align="center"><strong>A 2D avatar that runs in your browser, with tools to build your own model from one character picture.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/rotejin/Keshin2D/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/rotejin/Keshin2D/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/sa2kiryo/Keshin2D-Unlimited/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/sa2kiryo/Keshin2D-Unlimited/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-blue">
   <img alt="Runs in the browser: WebGL2" src="https://img.shields.io/badge/Browser-WebGL2-0078D6">
   <img alt="Runs offline" src="https://img.shields.io/badge/Runs-offline-brightgreen">
-  <a href="https://github.com/sponsors/rotejin"><img alt="Sponsor rotejin" src="https://img.shields.io/badge/Sponsor-rotejin-ea4aaa?logo=githubsponsors&logoColor=white"></a>
-  <a href="https://x.com/rotejin"><img alt="X: @rotejin" src="https://img.shields.io/badge/X-%40rotejin-000000?logo=x&logoColor=white"></a>
+  <a href="https://x.com/kakowara24"><img alt="X: @kakowara24" src="https://img.shields.io/badge/X-%40kakowara24-000000?logo=x&logoColor=white"></a>
 </p>
 
 <p align="center">
-  <img src="docs/images/demo.webp" width="640" alt="The two bundled models, kurage02 and chiwa, playing the scripted idle act">
+  <img src="docs/images/usagi.jpg" width="640" alt="Expressions and head turns of the bundled model usagi">
 </p>
 
-Keshin2D ("keshin", 化身, is the Japanese word for avatar) deforms a character's layered artwork with WebGL2 meshes every frame: head turn, gaze, blinks, expressions, mouth shapes, and hair and accessory physics. No dedicated modeling software is needed. All you need to run it is Python and a browser.
+Keshin2D Unlimited ("keshin", 化身, is the Japanese word for avatar) deforms a character's layered artwork with WebGL2 meshes every frame: head turn, gaze, blinks, expressions, mouth shapes, and hair and accessory physics. No dedicated modeling software is needed. All you need to run it is Python and a browser.
 
-Two models are bundled. One of them, chiwa, was built end to end from a single character picture with the tools and the workflow in this repository.
-
-**▶ Try it in the browser: <https://rotejin.github.io/Keshin2D/>** (no install; switch between the two models with the selector at the top of the panel)
+Keshin2D Unlimited is based on [Keshin2D](https://github.com/rotejin/Keshin2D) by rotejin (MIT License), with full-body models, soft bouncy motion and face finishing made the standard. The bundled model, usagi, is a full-body model built from the author's own picture with the tools and the workflow in this repository.
 
 The control panel and the character-building documents are in Japanese. This page explains what the controls do.
 
@@ -48,10 +45,10 @@ Get the files with **Code → Download ZIP** on this page and extract them, or `
 | macOS, Linux | Run `./start.sh` in a terminal (or `sh start.sh` if it is not executable; a ZIP download can drop the permission) |
 | Any | `python tools/serve.py` (`python3` on some systems) |
 
-A browser opens and shows kurage02. Google Chrome is used if it is installed, otherwise your default browser.
+A browser opens and shows usagi. Google Chrome is used if it is installed, otherwise your default browser.
 The window that opened (the black console) is a small local server. To stop it, press Ctrl+C in that window or close it.
 
-- **Switching models**: use the selector at the top of the panel. To open chiwa first, run `start.bat --model chiwa` (`./start.sh --model chiwa`).
+- **Switching models**: if you have made your own models, pick one with the selector at the top of the panel. To open one first, run `start.bat --model <name>` (`./start.sh --model <name>`).
 - Port 8770 is used. If it is taken, the next free port is used (up to 20 ports higher). You can also pass `--port N`.
 - Opening `index.html` by double-clicking it does not work, because browsers block loading from local files. Always start it as described above.
 
@@ -60,25 +57,19 @@ The window that opened (the black console) is a small local server. To stop it, 
 ## What it does
 
 - **Three ways to drive it**: the mouse (the character looks at the pointer), a webcam (follows your face) and a scripted idle act
-- **22 expressions** and microphone lip sync (the mouth shape follows the vowel you say)
-- **Hair and accessory physics** (hair locks, ribbons, earrings, an ahoge and so on), with adjustable strength
+- **Expressions** (22 in the engine; each character picks the ones it uses, usagi has 12) and microphone lip sync (the mouth shape follows the vowel you say)
+- **Full-body, soft bouncy motion**: the body bounces up and down, hips and legs follow, the body twists; hair, bunny ears, the skirt and petticoat, arms and ribbons swing, with adjustable strength
 - A transparent output for an **OBS** browser source
 - **A new character from one picture**, using image generation and the bundled tools ([Make your own character](#make-your-own-character))
 - Webcam frames and microphone audio are processed inside the browser only. Nothing is uploaded
 
 ## Bundled models
 
-| kurage02 (クラゲちゃん) | chiwa (チワちゃん) |
-| --- | --- |
-| <img src="docs/images/kurage02.jpg" alt="Expressions and head turns of kurage02" width="380"> | <img src="docs/images/chiwa.jpg" alt="Expressions and head turns of chiwa" width="380"> |
-| Opens first. The jellyfish hat, the hair ornament and the chest ribbon swing | The ahoge and the earrings swing |
-| `models/kurage02/` | `models/chiwa/` |
+**usagi (うさぎ)** — a full-body model. The bunny ears, the skirt and white petticoat, the arms (shoulders and elbows) and the chest and sleeve ribbons swing, and the body bounces softly. The bunnies on the hair clips look around and blink now and then.
 
-`partsgen/chars/` holds each model's settings (`char.json`), the prompts given to the image generator (`prompts/`) and the notes from building or reviewing it (`NOTES.md`, Japanese).
-
-The tools and the workflow were also fixed along the way while chiwa was being built (notes: [partsgen/chars/chiwa/NOTES.md](partsgen/chars/chiwa/NOTES.md)).
-
-Both bundled models are under the same MIT License as the code ([License](#license)).
+- Model: `models/usagi/`
+- Settings (`char.json`), prompts for the image generator (`prompts/`) and the original picture (`src.png`): `partsgen/chars/usagi/` (the example to follow when building a new character)
+- The usagi artwork is under its own terms, separate from the MIT License of the code ([License](#license)).
 
 ## Controls
 
@@ -88,7 +79,7 @@ The panel on the left has three levels. For everyday use you only need the top o
 
 | Control (label in the panel) | What it does |
 |---|---|
-| Model selector (top) | Switches models: the two bundled ones and any you made |
+| Model selector (top) | Switches models: the bundled usagi and any you made (with only one model, its name is shown instead) |
 | 動かし方 (drive mode) | マウス = follow the mouse, カメラ = follow your face with a webcam, おまかせ = repeat a scripted act of about 14 seconds. Pressing マウス also resets the expression |
 | マイクで口パク (mic lip sync) | Moves the mouth with your voice; the shape follows the vowel. The bar on the right shows the volume |
 | 口パクデモ (lip sync demo) | Shows a talking mouth without sound |
@@ -121,7 +112,7 @@ Tuning values live only in your browser, and OBS has its own storage, so they ar
 The shortest URL you can write by hand is (`model=` is the model name):
 
 ```text
-http://127.0.0.1:8770/index.html?model=kurage02&ui=0&bg=transparent
+http://127.0.0.1:8770/index.html?model=usagi&ui=0&bg=transparent
 ```
 
 `ui=0` hides the panel and `bg=transparent` makes the background transparent. Set the width and height to suit your scene.
@@ -135,7 +126,7 @@ Add them after `index.html?`, joined with `&`.
 
 | Parameter | Example | Meaning |
 |---|---|---|
-| `model` | `model=chiwa` | The model to open (a folder name under `models/`; `kurage02` if omitted) |
+| `model` | `model=usagi` | The model to open (a folder name under `models/`; `usagi` if omitted) |
 | `hair` | `hair=0` | Hide the hair (for checking the face; shown by default) |
 | `ui` | `ui=0` | Hide the control panel |
 | `bg` | `bg=transparent` | Background (`room`, `dark`, `white`, `green`, `transparent`) |
@@ -164,8 +155,9 @@ The finished model goes to `models/<name>/` and opens from the selector at the t
 - The character tools in `partsgen/` were made and tested on Windows. They are not tested on macOS or Linux (for just running the viewer, see "What you need" above).
 - The prompt, the workflow and the notes are in Japanese. An agent that reads Japanese can follow them as they are.
 - Use a picture you are allowed to use.
+- A new character's settings (`partsgen/chars/<name>/char.json`) use the Unlimited format (`"format": 2`). Anything left out gets the defaults for full-body, soft bouncy motion and face finishing (see "Unlimited の書き方" in `partsgen/WORKFLOW.md`). Settings in the original Keshin2D format (without `"format"`) are not read.
 
-The notes from building chiwa (what was observed, the values chosen and what went wrong) are in [partsgen/chars/chiwa/NOTES.md](partsgen/chars/chiwa/NOTES.md).
+The settings and prompts of the bundled usagi (`partsgen/chars/usagi/`) are the example for building a full-body character.
 
 ## Documentation
 
@@ -177,7 +169,6 @@ Everything below except this page is in Japanese.
 | The prompt to give the agent | [partsgen/MASTER_PROMPT.md](partsgen/MASTER_PROMPT.md) |
 | The whole workflow (stages 0–8, settings, pitfalls) | [partsgen/WORKFLOW.md](partsgen/WORKFLOW.md) |
 | Quality bar, how to check, failures and fixes | [partsgen/KNOWHOW.md](partsgen/KNOWHOW.md) |
-| A worked example from one picture (chiwa) | [partsgen/chars/chiwa/NOTES.md](partsgen/chars/chiwa/NOTES.md) |
 | Rules for coding agents | [AGENTS.md](AGENTS.md) |
 | Change history | [CHANGELOG.md](CHANGELOG.md) |
 | Contributing | [CONTRIBUTING.md](.github/CONTRIBUTING.md) |
@@ -193,12 +184,12 @@ Folder layout:
 | `js/render.js`, `js/input.js`, `js/ui.js` | Rendering, input (mouse, camera, mic, demo), control panel |
 | `js/keyshape.js` | Drives the eyes and the mouth by deforming drawn key shapes |
 | `js/lipsync.js` | Microphone lip sync (volume and vowels) |
-| `models/<name>/` | A model (`model.json` and `parts/*.png`). `kurage02` and `chiwa` are bundled |
+| `models/<name>/` | A model (`model.json` and `parts/*.png`). `usagi` is bundled |
 | `models/index.json` | The list for the model selector (`tools/serve.py` adds your own models automatically) |
 | `tools/serve.py` | The local server used by `start.bat` and `start.sh` |
 | `tools/check_repo.py` | Checks that the repository is complete and consistent |
 | `vendor/mediapipe/` | Webcam face tracking (MediaPipe Tasks Vision 0.10.14 and the Face Landmarker model, with checksums in `SHASUMS256.txt`) |
-| `partsgen/` | Tools and documents for building a new character; `partsgen/chars/` holds the settings, prompts and notes of the two bundled models |
+| `partsgen/` | Tools and documents for building a new character; `partsgen/chars/` holds the template (`_template`) and usagi's settings, prompts and original picture |
 | `docs/images/` | Pictures used on this page |
 
 It also runs from static hosting such as GitHub Pages, without the server. In that case the selector shows the models listed in `models/index.json`.
@@ -250,9 +241,11 @@ Tuning values are stored in the browser and keep working. Nothing is installed, 
 
 ## Questions and bug reports
 
-Open an [issue](https://github.com/rotejin/Keshin2D/issues/new/choose) and pick a template. [SUPPORT.md](.github/SUPPORT.md) lists what to include. Do not report vulnerabilities in public issues; follow [SECURITY.md](.github/SECURITY.md).
+Open an [issue](https://github.com/sa2kiryo/Keshin2D-Unlimited/issues/new/choose) and pick a template. [SUPPORT.md](.github/SUPPORT.md) lists what to include. Do not report vulnerabilities in public issues; follow [SECURITY.md](.github/SECURITY.md).
 
-For anything else, contact the author on X: [@rotejin](https://x.com/rotejin).
+For anything else, contact the author at <https://unlimited.prompton.io/> or on X: [@kakowara24](https://x.com/kakowara24).
+
+The original Keshin2D is by rotejin ([rotejin/Keshin2D](https://github.com/rotejin/Keshin2D)). Please send questions about Keshin2D Unlimited here, not to rotejin.
 
 ## Privacy
 
@@ -262,18 +255,17 @@ For anything else, contact the author on X: [@rotejin](https://x.com/rotejin).
 
 ## Known issues
 
-- chiwa: when looking fully down and to the side, the far eye slightly crosses the outline of the face (with hair it looks cut off at the outline).
-- kurage02: when looking up and to the side, the near ear looks large.
 - Webcam tracking and microphone lip sync are confirmed to work with test video and audio only. How well they follow a real face and voice is not yet tested enough.
-- What has not been fixed or checked for each model is listed near the end of `partsgen/chars/<name>/NOTES.md`.
+- The `"format": 2` defaults (such as the body bounce) were tuned on the full-body usagi. They are not yet checked on a chest-up character.
 
 ## About the name
 
-化身 (keshin) is the Japanese word that the English "avatar" originally translates. Keshin2D is not a product of Live2D Inc., and it cannot load Live2D models (a model here is a `model.json` in this repository's own format plus PNG parts). It is not an official tool of OpenAI, Anthropic or Google either.
+化身 (keshin) is the Japanese word that the English "avatar" originally translates. The name comes from the original Keshin2D. Keshin2D Unlimited is not a product of Live2D Inc., and it cannot load Live2D models (a model here is a `model.json` in this repository's own format plus PNG parts). It is not an official tool of OpenAI, Anthropic or Google either.
 
 ## License
 
-- [MIT License](LICENSE). The code (`js/`, `tools/`, `partsgen/` and the rest), the bundled models `kurage02` and `chiwa` (the images and `model.json` under `models/`) and the pictures in `docs/images/` are all MIT. Only the MediaPipe files bundled in `vendor/mediapipe/` are Apache License 2.0. You may use a bundled model as your own avatar, modify it, and use it in streams or commercially, under the MIT terms (keep the copyright notice and the license text).
+- The code (`js/`, `tools/`, `partsgen/` and the rest) is under the [MIT License](LICENSE) (the copyright notice of the original Keshin2D, rotejin, is kept, and Kakko's is added). Only the MediaPipe files bundled in `vendor/mediapipe/` are Apache License 2.0.
+- **The usagi artwork** (the images in `models/usagi/`, `partsgen/chars/usagi/src.png` and the pictures in `docs/images/`) is Kakko's work and is under its own terms, separate from the MIT License. The terms will be written here before release (until then, please do not redistribute or reuse it elsewhere).
 - Third-party notices: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 
 A character you build from your own picture is yours (subject to the rights in your source picture and the terms of the image generator you used).

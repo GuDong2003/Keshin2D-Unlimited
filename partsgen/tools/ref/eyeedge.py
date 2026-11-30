@@ -6,8 +6,8 @@
   瞳の高さと、下まぶたの高さ（瞳の中心から 40 画素下）の 2 か所で測る。
 
 使い方（Keshin2D で）:
-  node partsgen/tools/ref/probe.mjs kurage02 "yaw=0" "yaw=30" "yaw=30&pitch=-25" "yaw=-30&pitch=-25" … > p.jsonl
-  ./.venv/Scripts/python.exe -I partsgen/tools/ref/eyeedge.py p.jsonl models/kurage02
+  node partsgen/tools/ref/probe.mjs usagi "yaw=0" "yaw=30" "yaw=30&pitch=-25" "yaw=-30&pitch=-25" … > p.jsonl
+  ./.venv/Scripts/python.exe -I partsgen/tools/ref/eyeedge.py p.jsonl models/usagi
 
 目安: 左右いっぱいでも斜めでも、奥の目が、輪郭のすぐ内側に収まる（越えるのは、まつげの先だけ。
 瞳の外の端から輪郭まで: 真横で 0.14〜0.15E、斜め下で 0.06〜0.09E。E = 正面の両目の間隔）。顔の幅に対して目が大きいキャラでは、越える。

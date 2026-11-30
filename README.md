@@ -1,4 +1,4 @@
-# Keshin2D（化身 2D）
+# Keshin2D Unlimited（化身 2D Unlimited）
 
 <p align="center"><strong>日本語</strong> | <a href="README.en.md">English</a></p>
 
@@ -6,23 +6,20 @@
 <p align="center"><strong>A 2D avatar that runs in your browser, with tools to build your own model from one character picture.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/rotejin/Keshin2D/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/rotejin/Keshin2D/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/sa2kiryo/Keshin2D-Unlimited/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/sa2kiryo/Keshin2D-Unlimited/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-blue">
   <img alt="Runs in the browser: WebGL2" src="https://img.shields.io/badge/Browser-WebGL2-0078D6">
   <img alt="Runs offline" src="https://img.shields.io/badge/Runs-offline-brightgreen">
-  <a href="https://github.com/sponsors/rotejin"><img alt="Sponsor rotejin" src="https://img.shields.io/badge/Sponsor-rotejin-ea4aaa?logo=githubsponsors&logoColor=white"></a>
-  <a href="https://x.com/rotejin"><img alt="X: @rotejin" src="https://img.shields.io/badge/X-%40rotejin-000000?logo=x&logoColor=white"></a>
+  <a href="https://x.com/kakowara24"><img alt="X: @kakowara24" src="https://img.shields.io/badge/X-%40kakowara24-000000?logo=x&logoColor=white"></a>
 </p>
 
 <p align="center">
-  <img src="docs/images/demo.webp" width="640" alt="同梱の 2 体（クラゲちゃんとチワちゃん）が、ひとり芝居で動いているところ">
+  <img src="docs/images/usagi.jpg" width="640" alt="同梱のうさぎの、表情と向き">
 </p>
 
 パーツに分けた絵を WebGL2 でメッシュ変形して、顔の向き・視線・まばたき・表情・口・髪と飾りの揺れを、毎フレーム描きます。専用のモデリングソフトは要りません。動かすのに要るのは、Python とブラウザだけです。
 
-同梱の「クラゲちゃん」と「チワちゃん」のうち、チワちゃんは、キャラクターの絵 1 枚から、このリポジトリの道具と手順で、最後まで通して作ったモデルです。
-
-**▶ ブラウザで試す: <https://rotejin.github.io/Keshin2D/>**（インストール不要。パネルの上の欄で、2 体を切り替えられます）
+Keshin2D Unlimited は、ろてじんさんの [Keshin2D](https://github.com/rotejin/Keshin2D)（MIT License）をもとに、全身のモデル・ふわふわの動き・顔の仕上げを標準にした版です。同梱の「うさぎ」は、作者の絵 1 枚から、このリポジトリの道具と手順で作った、全身のモデルです。
 
 ## 必要なもの
 
@@ -47,10 +44,10 @@
 | macOS・Linux | ターミナルで `./start.sh`（実行できないときは `sh start.sh`。ZIP で取ると、実行の権限が外れることがあります） |
 | どれでも | `python tools/serve.py`（`python3` の環境もあります） |
 
-ブラウザが開いて、クラゲちゃん（`kurage02`）が表示されます。Google Chrome があれば Chrome、無ければ既定のブラウザで開きます。
+ブラウザが開いて、うさぎ（`usagi`）が表示されます。Google Chrome があれば Chrome、無ければ既定のブラウザで開きます。
 開いた窓（黒い画面）が、表示用の小さなサーバーです。止めるときは、その窓で Ctrl+C を押すか、窓を閉じます。
 
-- **モデルの切り替え**: パネルのいちばん上の欄で選びます。最初からチワちゃんで開くときは `start.bat --model chiwa`（`./start.sh --model chiwa`）。
+- **モデルの切り替え**: 自分で作ったモデルがあれば、パネルのいちばん上の欄で選びます。最初からそのモデルで開くときは `start.bat --model <名前>`（`./start.sh --model <名前>`）。
 - 番号 8770 のポートを使います。使われていれば、空いている番号を探します（最大 20 個先まで）。`--port 番号` でも指定できます。
 - `index.html` をダブルクリックして直接開くと、動きません（ブラウザが、ファイルからの読み込みを止めるため）。必ず上の方法で開いてください。
 
@@ -59,25 +56,19 @@
 ## できること
 
 - **動かし方は 3 つ**: マウス（カーソルの方を向く）・Web カメラ（顔の動きに合わせる）・おまかせ（ひとり芝居）
-- **表情 22 個**と、マイクの口パク（声の母音で、口の形も変わります）
-- **髪・飾りの揺れ**（房ごとの髪、リボン、ピアス、アホ毛など）を、好みの強さに調整できます
+- **表情**（エンジンには 22 個。キャラごとに使う物を選びます。うさぎは 12 個）と、マイクの口パク（声の母音で、口の形も変わります）
+- **全身とふわふわの動き**: 体の上下の弾み・腰と脚・体のひねり。髪・うさ耳・スカート・ペチコート・腕・リボンの揺れを、好みの強さに調整できます
 - **OBS** のブラウザソースに、透過で出せます
 - **絵 1 枚から、新しいキャラを作れます**（画像生成と、同梱の道具で。[自分のキャラクターを作る](#自分のキャラクターを作る)）
 - カメラの映像・マイクの音は、ブラウザの中だけで処理します。外へは送りません
 
 ## 同梱のモデル
 
-| クラゲちゃん（`kurage02`） | チワちゃん（`chiwa`） |
-| --- | --- |
-| <img src="docs/images/kurage02.jpg" alt="クラゲちゃんの表情と向き" width="380"> | <img src="docs/images/chiwa.jpg" alt="チワちゃんの表情と向き" width="380"> |
-| 最初に開くモデル。傘（帽子）・髪飾り・胸のリボンが揺れます | アホ毛と、耳のピアスが揺れます |
-| `models/kurage02/` | `models/chiwa/` |
+**うさぎ（`usagi`）** — 全身のモデル。うさ耳・スカートと白いペチコート・腕（肩と肘）・胸と袖のリボンが揺れ、体が上下にふわっと弾みます。髪飾りのうさぎは、ときどき、きょろきょろ・まばたきをします。
 
-`partsgen/chars/` に、2 体の設定（`char.json`）、画像生成への指示文（`prompts/`）、作ったとき・見直したときの記録（`NOTES.md`）も入っています。
-
-チワちゃんは、通す途中で、道具と手順書も直しながら作りました（記録: [partsgen/chars/chiwa/NOTES.md](partsgen/chars/chiwa/NOTES.md)）。
-
-同梱のモデルは、どちらも、プログラムと同じ MIT License です（[ライセンス](#ライセンス)）。
+- モデル: `models/usagi/`
+- 設定（`char.json`）・画像生成への指示文（`prompts/`）・元の絵（`src.png`）: `partsgen/chars/usagi/`（新しいキャラを作るときの手本）
+- うさぎの絵の利用条件は、プログラムの MIT とは別です（[ライセンス](#ライセンス)）。
 
 ## 画面の操作
 
@@ -87,7 +78,7 @@
 
 | 操作 | 内容 |
 |---|---|
-| モデル | いちばん上の欄で、モデルを切り替えます（同梱の 2 体と、自分で作ったモデル） |
+| モデル | いちばん上の欄で、モデルを切り替えます（同梱のうさぎと、自分で作ったモデル。1 体だけのときは、名前が出ます） |
 | 動かし方 | マウス（カーソルの方を向く）・カメラ（Web カメラで、顔の動きに合わせる）・おまかせ（約 14 秒のひとり芝居を、くり返す）。「マウス」を押すと、表情も通常に戻ります |
 | マイクで口パク | 声に合わせて口を動かします。声の母音（あいうえお）で口の形も変わります。右に、音の大きさが出ます |
 | 口パクデモ | 音を出さずに、話している口を見せます |
@@ -120,7 +111,7 @@
 手で書くときの、いちばん短い形は次のとおりです（`model=` は、使うモデルの名前）。
 
 ```text
-http://127.0.0.1:8770/index.html?model=kurage02&ui=0&bg=transparent
+http://127.0.0.1:8770/index.html?model=usagi&ui=0&bg=transparent
 ```
 
 `ui=0` で操作パネルを出さず、`bg=transparent` で背景を透過にします。幅と高さは、配信の画面に合わせてください。
@@ -134,7 +125,7 @@ http://127.0.0.1:8770/index.html?model=kurage02&ui=0&bg=transparent
 
 | 指定 | 例 | 内容 |
 |---|---|---|
-| `model` | `model=chiwa` | 開くモデル（`models/` の中のフォルダ名。書かなければ `kurage02`） |
+| `model` | `model=usagi` | 開くモデル（`models/` の中のフォルダ名。書かなければ `usagi`） |
 | `hair` | `hair=0` | 髪を出さない（顔の確認用。指定しなければ髪を出す） |
 | `ui` | `ui=0` | 操作パネルを出さない |
 | `bg` | `bg=transparent` | 背景（`room`・`dark`・`white`・`green`・`transparent`） |
@@ -162,8 +153,9 @@ http://127.0.0.1:8770/index.html?model=kurage02&ui=0&bg=transparent
 - 生成結果は毎回異なるため、仕上がりには差が出ます。AI が確認できるのは、止めたコマだけなので、動きの感触は、実際に動かして確かめてください。気になった所は、感じたままの言葉で伝えれば足ります（「紙のようにぺらぺらしている」「耳に通っていない感じがする」など）。
 - キャラを作る道具（`partsgen/`）は、Windows で作り、確かめています。macOS・Linux では確かめていません（動かすだけなら、上の「必要なもの」のとおり）。Windows のユーザー名が日本語の PC でも使えます。
 - 渡す絵は、自分が使ってよい絵にしてください。
+- 新しいキャラの設定（`partsgen/chars/<名前>/char.json`）は、Unlimited の書き方（`"format": 2`）です。書かない項目は、全身・ふわふわの動き・顔の仕上げの初期値になります（くわしくは `partsgen/WORKFLOW.md` の「Unlimited の書き方」）。もとの Keshin2D の書き方の設定（`"format"` が無い物）は、読めません。
 
-同梱のチワちゃんを作ったときに、見たこと・決めた値・つまずいた所は、[partsgen/chars/chiwa/NOTES.md](partsgen/chars/chiwa/NOTES.md) に残してあります。
+同梱のうさぎの設定と指示文（`partsgen/chars/usagi/`）が、全身のキャラを作るときの手本です。
 
 ## ドキュメント
 
@@ -173,7 +165,6 @@ http://127.0.0.1:8770/index.html?model=kurage02&ui=0&bg=transparent
 | エージェントに渡す指示文 | [partsgen/MASTER_PROMPT.md](partsgen/MASTER_PROMPT.md) |
 | 手順の全部（段階 0〜8、設定の項目、章ごとの落とし穴） | [partsgen/WORKFLOW.md](partsgen/WORKFLOW.md) |
 | 品質の基準、確かめ方、失敗と直し方 | [partsgen/KNOWHOW.md](partsgen/KNOWHOW.md) |
-| 絵 1 枚から通して作った例（チワちゃん） | [partsgen/chars/chiwa/NOTES.md](partsgen/chars/chiwa/NOTES.md) |
 | コーディング AI 向けの作業の決まり | [AGENTS.md](AGENTS.md) |
 | 変更の履歴 | [CHANGELOG.md](CHANGELOG.md) |
 | 開発に参加する | [CONTRIBUTING.md](.github/CONTRIBUTING.md) |
@@ -189,12 +180,12 @@ http://127.0.0.1:8770/index.html?model=kurage02&ui=0&bg=transparent
 | `js/render.js`・`js/input.js`・`js/ui.js` | 描画、入力（マウス・カメラ・マイク・デモ）、操作パネル |
 | `js/keyshape.js` | 目と口を、描いた絵（キーの形）の変形で動かす |
 | `js/lipsync.js` | マイクの口パク（音の大きさと母音） |
-| `models/<名前>/` | モデル（`model.json` と `parts/*.png`）。同梱は `kurage02` と `chiwa` |
+| `models/<名前>/` | モデル（`model.json` と `parts/*.png`）。同梱は `usagi` |
 | `models/index.json` | パネルの「モデルを選ぶ欄」に出すモデルの一覧（`tools/serve.py` で開くと、自分で作ったモデルも自動で足されます） |
 | `tools/serve.py` | 表示用のサーバー（`start.bat`・`start.sh` が使う） |
 | `tools/check_repo.py` | リポジトリの中身が、そろっているかの検査 |
 | `vendor/mediapipe/` | Web カメラの顔の追跡（MediaPipe Tasks Vision 0.10.14 と Face Landmarker のモデル。`SHASUMS256.txt` に、取ってきたときのチェックサム） |
-| `partsgen/` | 新しいキャラを作る道具と手順書。`partsgen/chars/` に、同梱の 2 体の設定・指示文・記録 |
+| `partsgen/` | 新しいキャラを作る道具と手順書。`partsgen/chars/` に、ひな形（`_template`）と、うさぎの設定・指示文・元の絵 |
 | `docs/images/` | この説明に使っている絵 |
 
 サーバーを使わずに、ファイルを置くだけの場所（GitHub Pages など）でも動きます。その場合、モデルを選ぶ欄に出るのは、`models/index.json` に書いたモデルです。
@@ -246,9 +237,11 @@ Python が入っていないか、古い版です。<https://www.python.org/down
 
 ## 質問・不具合の報告
 
-[Issue](https://github.com/rotejin/Keshin2D/issues/new/choose) から、テンプレートを選んで書いてください。書いてほしいことは [SUPPORT.md](.github/SUPPORT.md) にあります。脆弱性は公開の Issue に書かず、[SECURITY.md](.github/SECURITY.md) の方法で報告してください。
+[Issue](https://github.com/sa2kiryo/Keshin2D-Unlimited/issues/new/choose) から、テンプレートを選んで書いてください。書いてほしいことは [SUPPORT.md](.github/SUPPORT.md) にあります。脆弱性は公開の Issue に書かず、[SECURITY.md](.github/SECURITY.md) の方法で報告してください。
 
-そのほかの作者への連絡は、X（[@rotejin](https://x.com/rotejin)）へどうぞ。
+そのほかの作者への連絡は、<https://unlimited.prompton.io/> か、X（[@kakowara24](https://x.com/kakowara24)）へどうぞ。
+
+もとにした Keshin2D の作者は、ろてじんさん（[rotejin/Keshin2D](https://github.com/rotejin/Keshin2D)）です。Keshin2D Unlimited についての質問は、ろてじんさんではなく、こちらへお願いします。
 
 ## プライバシー
 
@@ -258,18 +251,17 @@ Python が入っていないか、古い版です。<https://www.python.org/down
 
 ## 分かっている課題
 
-- チワちゃんは、斜め下いっぱいを向くと、奥の目が、顔の輪郭を少しまたぎます（髪があると、輪郭の所で切れて見えます）。
-- クラゲちゃんは、斜め上を向くと、手前の耳が、大きく見えます。
 - Web カメラの追跡と、マイクの口パクは、テスト用の映像と音で動くことまでは確かめています。実際の顔と声での当たり具合は、まだ十分に確かめていません。
-- モデルごとの、直していない所・確かめていない所は、`partsgen/chars/<名前>/NOTES.md` の終わりの方に書いてあります。
+- `"format": 2` の初期値（体の上下の弾みなど）は、全身のうさぎで決めた値です。胸から上だけのキャラでは、まだ確かめていません。
 
 ## 名前について
 
-「化身（けしん）」は、英語の avatar（アバター）の、もとの意味の訳語です。Keshin2D は、Live2D 社の製品ではありません。Live2D のモデルは、読み込めません（モデルは、このリポジトリの形式の `model.json` と、パーツの PNG です）。また、OpenAI・Anthropic・Google の公式ツールではありません。
+「化身（けしん）」は、英語の avatar（アバター）の、もとの意味の訳語です。名前は、もとにした Keshin2D から受け継いでいます。Keshin2D Unlimited は、Live2D 社の製品ではありません。Live2D のモデルは、読み込めません（モデルは、このリポジトリの形式の `model.json` と、パーツの PNG です）。また、OpenAI・Anthropic・Google の公式ツールではありません。
 
 ## ライセンス
 
-- [MIT License](LICENSE)。プログラム（`js/`・`tools/`・`partsgen/` ほか）も、同梱のモデル `kurage02`・`chiwa`（`models/` の絵と `model.json`）と `docs/images/` の絵も、同じ MIT です（`vendor/mediapipe/` に同梱した MediaPipe だけは、Apache License 2.0）。同梱のモデルを、自分のアバターとして使う・改変する・配信や営利に使うことも、MIT の条件（著作権表示とライセンス文を残す）で自由です。
+- プログラム（`js/`・`tools/`・`partsgen/` ほか）は [MIT License](LICENSE) です（もとにした Keshin2D の著作権表示「ろてじん」を残し、Kakko の著作権表示を足しています）。`vendor/mediapipe/` に同梱した MediaPipe だけは、Apache License 2.0 です。
+- **うさぎの絵**（`models/usagi/` の絵、`partsgen/chars/usagi/src.png`、`docs/images/` の絵）は、Kakko の作品で、プログラムの MIT とは別の条件です。条件は、公開までに、ここに書きます（それまでは、ほかへの再配布・転用をしないでください）。
 - 使わせてもらっている物と、そのライセンス: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 
 自分の絵から作ったキャラクターは、あなたのものです（元の絵の権利と、画像生成サービスの規約に従ってください）。

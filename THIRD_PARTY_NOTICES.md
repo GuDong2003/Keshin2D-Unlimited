@@ -1,8 +1,8 @@
 # 使わせてもらっている物 / Third-Party Notices
 
-このリポジトリの物は、下に挙げた物のほかは、どれも MIT License（[LICENSE](LICENSE)）です。同梱のモデル `kurage02`・`chiwa`（`models/kurage02/`・`models/chiwa/` の絵と `model.json`）と、`docs/images/` の絵も含みます。
+このリポジトリのプログラムは、下に挙げた物のほかは、どれも MIT License（[LICENSE](LICENSE)）です。もとにした [Keshin2D](https://github.com/rotejin/Keshin2D)（ろてじんさん。MIT License）の著作権表示は、LICENSE に残しています。同梱のうさぎの絵（`models/usagi/` の絵、`partsgen/chars/usagi/src.png`、`docs/images/` の絵）は、Kakko の作品で、MIT とは別の条件です（README の「ライセンス」）。
 
-Everything in this repository other than the items listed below is under the MIT License ([LICENSE](LICENSE)), including the bundled `kurage02` and `chiwa` models (the images and `model.json` in `models/kurage02/` and `models/chiwa/`) and the images in `docs/images/`.
+The code in this repository, other than the items listed below, is under the MIT License ([LICENSE](LICENSE)). The copyright notice of the original [Keshin2D](https://github.com/rotejin/Keshin2D) (by rotejin, MIT License) is kept in LICENSE. The bundled usagi artwork (the images in `models/usagi/`, `partsgen/chars/usagi/src.png` and the images in `docs/images/`) is Kakko's work and is under its own terms, separate from the MIT License (see "License" in the README).
 
 ## このリポジトリに入っている物 / Included in this repository
 
