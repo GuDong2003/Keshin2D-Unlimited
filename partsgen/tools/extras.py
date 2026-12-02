@@ -54,7 +54,7 @@ def on_gray(rgba, bg=128):
 
 
 def add_root(res, base, root, work):
-    """付け根を、もとの絵から描き足す（extras.jobs.<番号>.root。冒頭の説明）。res・base は RGBA（3 倍の絵と同じ大きさ）"""
+    """付け根を、もとの絵から描き足す（extras.jobs.<番号>.root。冒頭の説明）。res・base は RGBA（置く絵の大きさ。base は、比べる相手 cmp_base）"""
     H, W = res.shape[:2]
     m = np.zeros((H, W), np.uint8)
     cv2.fillPoly(m, [np.int32(np.round(np.array(root["poly"], np.float32)))], 255)
@@ -64,7 +64,8 @@ def add_root(res, base, root, work):
         cp = os.path.join(work, c + "_3x.png")
         if not os.path.isfile(cp):
             sys.exit("extras.jobs の root.cover の絵がありません: " + cp)
-        cov |= np.asarray(Image.open(cp).convert("RGBA"))[..., 3] > 128
+        ca = np.asarray(Image.open(cp).convert("RGBA"))[..., 3] > 128
+        cov[:min(H, ca.shape[0]), :min(W, ca.shape[1])] |= ca[:H, :W]   # 置く絵より小さい（canvas_h・00f）ときは、はみ出した所を覆いなしに
     cov = cv2.dilate(cov.astype(np.uint8), np.ones((7, 7), np.uint8)) > 0          # 覆いのふちの線・帯を、拾わない
     pa = res[..., 3].astype(np.float32) / 255
     ba = base[..., 3].astype(np.float32) / 255
@@ -252,16 +253,28 @@ def main():
             # 全身の基準画像（00f）の上で範囲を決めた絵: 00f の座標で置いてから、00 の座標へ写す（full_fit）。キャンバスは 00 の大きさで、
             # 下は、00f の足の先まで入る高さ（canvas_h が大きければ、そちら）
             TF = full_fit(work).astype(np.float64)
+            full_src = base
             fh = base.height
             base = Image.open(os.path.join(work, "00_base_3x.png")).convert("RGBA")
             W, H = base.size
             H = max(H, int(np.ceil(TF[1, 1] * fh + TF[1, 2])) + 40)
         # canvas_h（3 倍の絵の画素。書かなければ、もとの絵と同じ高さ）: 置く絵の高さ。もとの絵より下へはみ出す物（全身の脚など）を置くとき
         H = max(H, int(JOBS.get(n, {}).get("canvas_h", 0)))
+        # 比べる相手（確認の絵と、root の付け根の描き足しに使う）。置く絵と同じ (H, W) にする。00f の絵は、00 の座標へ写して、00 の外を埋める
+        #（00 の下の脚・足の先・しっぽも、全身の基準画像と比べられる）。00f でない絵は、下を透明で足す（canvas_h のとき、前は root で落ちた）
+        cmp_base = np.zeros((H, W, 4), np.uint8)
+        b_ = np.asarray(base)
+        cmp_base[:min(H, b_.shape[0]), :min(W, b_.shape[1])] = b_[:H, :W]
+        if TF is not None:
+            fw_ = unpremult(np.clip(cv2.warpAffine(premult(np.asarray(full_src)), TF.astype(np.float32), (W, H), flags=cv2.INTER_AREA,
+                                                   borderMode=cv2.BORDER_CONSTANT, borderValue=0), 0, 255))
+            a_ = cmp_base[..., 3:4].astype(np.float32) / 255
+            cmp_base = unpremult(np.clip(premult(cmp_base) + premult(fw_) * (1 - a_), 0, 255))
         x0, y0 = meta["box"][0], meta["box"][1]
         manual = JOBS.get(n, {}).get("place")
         if manual:
             # [拡大率, 左, 上]。4 つ書くと [横の拡大率, 縦の拡大率, 左, 上]（描かせた絵の縦横の比が、もとの絵と数 % 違うとき。3 つなら前と同じ）
+            # ref の from が 00f_full の絵は、00f_full_3x の座標で書く（そのあと、ほかの絵と同じく、full_fit で 00 の座標へ写す）
             if len(manual) == 4:
                 s, s2, tx, ty = manual
             else:
@@ -293,7 +306,7 @@ def main():
         placed = cv2.warpAffine(premult(gen), A, (W, H), flags=cv2.INTER_AREA if sc_net < 0.7 else cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
         res = unpremult(np.clip(placed, 0, 255))
         if JOBS.get(n, {}).get("root"):
-            res = add_root(res, np.asarray(base), JOBS[n]["root"], work)
+            res = add_root(res, cmp_base, JOBS[n]["root"], work)
         if JOBS.get(n, {}).get("extend_top"):
             # extend_top: 画素（3 倍の絵。書かなければ延ばさない）。列ごとに、いちばん上の不透明な所の少し下の色を、上へ延ばす
             #（スカートの後ろに隠れる、脚の上の端。描かせた絵の上の端が、すその下から見えないように。脚のように縦にまっすぐな物だけ）
@@ -311,7 +324,7 @@ def main():
         # 確認: もとの絵・置いた絵・市松に交互に重ねた絵（ずれていると、ます目の境で線が食い違う）
         ys, xs = np.where(res[..., 3] > 8)
         bx = [max(0, xs.min() - 40), max(0, ys.min() - 40), min(W, xs.max() + 40), min(H, ys.max() + 40)]
-        a = on_gray(np.asarray(base.crop(tuple(bx))), 90); b = on_gray(res[bx[1]:bx[3], bx[0]:bx[2]], 90)
+        a = on_gray(cmp_base[bx[1]:bx[3], bx[0]:bx[2]], 90); b = on_gray(res[bx[1]:bx[3], bx[0]:bx[2]], 90)
         yy, xx = np.mgrid[0:a.shape[0], 0:a.shape[1]]
         chk = np.where((((xx // 80) + (yy // 80)) % 2 == 0)[..., None], a, b)
         sheet = np.hstack([a, b, chk])

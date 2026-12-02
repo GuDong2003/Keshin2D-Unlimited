@@ -229,7 +229,7 @@ try {
     say(!!set, `「母音の口の大きさ」で「あ」を押すと、その形のスライダーが出て、開きを動かせる（${set}。前後の画面: ui_12b・ui_12c）`);
     await press(byText('#vowels button', '「あ」を初期値に戻す'), 200);
     await press(byText('#vowelrow button', 'あ'), 200);
-  } else say(await ev(`!${q1('#vowels')}.getClientRects().length`), '母音の口の大きさ（このモデルには、無い）');
+  } else say(false, '「母音の口の大きさ」が出ていない（口はキーの形なので、どのモデルにも出るはず）');
   say(await ev(`!!${q1('#lipwiz')} && document.querySelectorAll('#p_lip label.sl').length === 3`), '「マイクの口パク」に、スライダー 3 本と「声を覚えさせる」がある');
   // 全部もとに戻す
   const limBefore = await ev(`${labelOf('#p_limits', '/左右の上限/')}.querySelector('input').value`);
@@ -264,7 +264,8 @@ try {
   await ev(`${byText('.sec[data-sec="export"] button', '今の調整値を書き出す')}?.click()`); await sleep(300);
   let exp = null; try { exp = JSON.parse(await ev(`${q1('.sec[data-sec="export"] textarea')}?.value || 'null'`)); } catch (e) { /* 下で NG になる */ }
   await press(q1('#modes button[data-mode="mouse"]'), 500);
-  say(!!exp && !!exp.tune && exp.params?.mouthForm === pdef[0] && exp.params?.mouthWidth === pdef[1], `「今の調整値を書き出す」は、「おまかせ」の最中に押しても、口の形・口の幅が初期値のまま（${exp ? JSON.stringify(exp.params) : '書き出しが読めない'}。初期値 ${pdef.join('・')}）`);
+  const kms = exp && exp.keyMouthShapes ? Object.keys(exp.keyMouthShapes).join('') : '';
+  say(!!exp && !!exp.tune && exp.params?.mouthForm === pdef[0] && exp.params?.mouthWidth === pdef[1] && kms === 'aiueo', `「今の調整値を書き出す」は、「おまかせ」の最中に押しても、口の形・口の幅が初期値のまま（${exp ? JSON.stringify(exp.params) : '書き出しが読めない'}。初期値 ${pdef.join('・')}）。母音の口の大きさ（keyMouthShapes: ${kms || '無い'}）も出る`);
 
   // ================= OBS 用の URL =================
   await press(byText('#presets button', 'おちついた'));   // 値を変えてから作る（URL に入るか）

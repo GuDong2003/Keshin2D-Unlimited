@@ -1,7 +1,7 @@
 // 操作パネル（設定の表示と保存・表情のボタン・OBS 用の URL）。avatar.js から分けた（Unlimited のリファクタリングの段階 1。中身は変えていない）。
-// env: avatar.js の値と関数（$・EX_KEYS・HAT_SWAY・IRIS_DIFF・KM_SHAPE・KM_SHAPE_INIT・KM_SHAPE_KEY・KM_SHAPE_KEYS・LAYERS・LS・MODEL_NAME・P_OF・SHAPE_INIT・SHAPE_KEY・SHAPE_KEYS・ST・URLSET・USER・VIEW・VOWEL_SHAPE・act・actStop・blink・body・clamp・cur・diffW・ex・exFrom・eyeTune・keyMouth・lipNow・lipSet・model・parts・previewMotion・q・restMouth・startCamera・startMic・status・step・stopMic・target・tune・urlNum）、そのときの値（getter）: EXPR・EYE_TUNE・PARAMS・PHYS・PHYS_BY_LAYER・PHYS_SLIDERS・TUNE・USER_ITEMS
+// env: avatar.js の値と関数（$・EX_KEYS・HAT_SWAY・IRIS_DIFF・KM_SHAPE・KM_SHAPE_INIT・KM_SHAPE_KEY・KM_SHAPE_KEYS・LAYERS・LS・MODEL_NAME・P_OF・ST・URLSET・USER・VIEW・act・actStop・blink・body・clamp・cur・diffW・ex・exFrom・eyeTune・keyMouth・lipNow・lipSet・model・parts・previewMotion・q・restMouth・startCamera・startMic・status・step・stopMic・target・tune・urlNum）、そのときの値（getter）: EXPR・EYE_TUNE・PARAMS・PHYS・PHYS_BY_LAYER・PHYS_SLIDERS・TUNE・USER_ITEMS
 export function setupUI(env) {
-  const { $, EX_KEYS, HAT_SWAY, IRIS_DIFF, KM_SHAPE, KM_SHAPE_INIT, KM_SHAPE_KEY, KM_SHAPE_KEYS, LAYERS, LS, MODEL_NAME, P_OF, SHAPE_INIT, SHAPE_KEY, SHAPE_KEYS, ST, URLSET, USER, VIEW, VOWEL_SHAPE, act, actStop, blink, body, clamp, cur, diffW, ex, exFrom, eyeTune, keyMouth, lipNow, lipSet, model, parts, previewMotion, q, restMouth, startCamera, startMic, status, step, stopMic, target, tune, urlNum } = env;
+  const { $, EX_KEYS, HAT_SWAY, IRIS_DIFF, KM_SHAPE, KM_SHAPE_INIT, KM_SHAPE_KEY, KM_SHAPE_KEYS, LAYERS, LS, MODEL_NAME, P_OF, ST, URLSET, USER, VIEW, act, actStop, blink, body, clamp, cur, diffW, ex, exFrom, eyeTune, keyMouth, lipNow, lipSet, model, parts, previewMotion, q, restMouth, startCamera, startMic, status, step, stopMic, target, tune, urlNum } = env;
   // ---- UI --------------------------------------------------------------------
   function setExpr(name) {
     if (!env.EXPR[name]) return;
@@ -219,7 +219,9 @@ export function setupUI(env) {
   }
   // ---- 母音の口の大きさ（好みに合わせる）。母音を選ぶと、その形のまま口が止まり、スライダーで形を決められる
   ST.vowelsOut = null;   // 「OBS 用の URL」に入れる、母音の形（初期値と違う物だけ）
-  if (model.mouthVector && model.mouthVector.style === 2) {
+  // 口は、キーの形だけ（avatar.js が、keyMouth の無いモデルを開かない）。前は、式で描く口（mouthVector.style 2）のモデルだけに出していて、
+  // mouthVector を外したあと、どのモデルにも出なくなっていた
+  {
     const root = $('#vowels');
     root.insertAdjacentHTML('beforeend', '<h3>母音の口の大きさ</h3>');
     const note = document.createElement('div'); note.className = 'hint'; note.style.cssText = 'margin:0 0 6px';
@@ -228,38 +230,32 @@ export function setupUI(env) {
     const JA = { a: 'あ', i: 'い', u: 'う', e: 'え', o: 'お' };
     const row = document.createElement('div'); row.className = 'row'; row.id = 'vowelrow'; root.appendChild(row);
     const box = document.createElement('div'); box.style.marginTop = '6px'; root.appendChild(box);
-    // キーの形の口では、絵に掛ける足し（KM_SHAPE）のスライダーにする。ベクターの口では、今までどおり VOWEL_SHAPE
-    const S_KEYS = keyMouth ? KM_SHAPE_KEYS : SHAPE_KEYS, S_VAL = keyMouth ? KM_SHAPE : VOWEL_SHAPE, S_INIT = keyMouth ? KM_SHAPE_INIT : SHAPE_INIT, S_STORE = keyMouth ? KM_SHAPE_KEY : SHAPE_KEY;
-    // ここに出すのは、開き・幅・上下の位置の 3 つ。式で描く口（前の作り方）の残りの項目は、「キャラを作る人向け」に出す
-    const P_KEYS = S_KEYS.slice(0, 3), A_KEYS = S_KEYS.slice(3);
-    const abox = A_KEYS.length ? uiSection('vowels', '母音の口の形（くわしく）') : null;
-    if (abox) { const n2 = document.createElement('div'); n2.className = 'hint'; n2.style.marginTop = '0'; n2.textContent = '「好みに合わせる」の「母音の口の大きさ」で母音を選ぶと、その母音の、残りの項目がここに出ます。'; abox.appendChild(n2); }
+    // 絵に掛ける足し（KM_SHAPE。開き・幅・上下の位置の 3 つ）のスライダー
+    const S_KEYS = KM_SHAPE_KEYS, S_VAL = KM_SHAPE, S_INIT = KM_SHAPE_INIT, S_STORE = KM_SHAPE_KEY;
     const saveShapes = () => { try { localStorage.setItem(S_STORE, JSON.stringify(S_VAL)); } catch (e) { /* 保存できなくても動作は続ける */ } };
     const shapesOut = () => { const o = {}; for (const v of LS.VOWELS) { o[v] = {}; for (const k of S_KEYS) o[v][k.key] = Math.round(S_VAL[v][k.key] * 100) / 100; } return o; };
-    if (keyMouth) model.keyMouthShapesOut = shapesOut; else model.mouthShapesOut = shapesOut;
+    model.keyMouthShapesOut = shapesOut;
     ST.vowelsOut = () => { const o = {}; for (const v of LS.VOWELS) for (const k of S_KEYS) if (Math.abs(S_VAL[v][k.key] - S_INIT[v][k.key]) > 1e-6) (o[v] = o[v] || {})[k.key] = Math.round(S_VAL[v][k.key] * 1000) / 1000; return o; };
     const groups = {}, btns = {};
     const pick = (v) => {
       ST.shapeEdit = ST.shapeEdit === v ? '' : v;
       if (!ST.shapeEdit && !ST.micOn) restMouth();
-      for (const k of LS.VOWELS) { const on = k === ST.shapeEdit; btns[k].classList.toggle('on', on); groups[k].el.style.display = on ? '' : 'none'; if (groups[k].ael) groups[k].ael.style.display = on ? '' : 'none'; }
+      for (const k of LS.VOWELS) { const on = k === ST.shapeEdit; btns[k].classList.toggle('on', on); groups[k].el.style.display = on ? '' : 'none'; }
     };
     for (const v of LS.VOWELS) {
       const b = document.createElement('button'); b.textContent = JA[v]; b.addEventListener('click', () => pick(v)); row.appendChild(b); btns[v] = b;
       const el = document.createElement('div'); el.style.display = 'none'; box.appendChild(el);
-      const list = P_KEYS.map((k) => Object.assign({}, k, keyMouth && k.key !== 'y' ? { fmt: pct } : {}));
+      const list = S_KEYS.map((k) => Object.assign({}, k, k.key !== 'y' ? { fmt: pct } : {}));
       buildSliders(el, list, S_VAL[v], saveShapes);
-      let ael = null, alist = [];
-      if (abox) { ael = document.createElement('div'); ael.style.display = 'none'; abox.appendChild(ael); alist = A_KEYS.map((k) => Object.assign({}, k)); buildSliders(ael, alist, S_VAL[v], saveShapes); }
-      const resetOne = () => { for (const k of list.concat(alist)) { S_VAL[v][k.key] = S_INIT[v][k.key]; k.input.value = S_VAL[v][k.key]; k.show(); } };
+      const resetOne = () => { for (const k of list) { S_VAL[v][k.key] = S_INIT[v][k.key]; k.input.value = S_VAL[v][k.key]; k.show(); } };
       const r = document.createElement('button'); r.textContent = '「' + JA[v] + '」を初期値に戻す'; r.style.marginTop = '4px';
       r.addEventListener('click', () => { resetOne(); saveShapes(); });
       el.appendChild(r);
-      groups[v] = { el, ael, resetOne };
+      groups[v] = { el, resetOne };
     }
     PREF_RESETS.push(() => { for (const v of LS.VOWELS) groups[v].resetOne(); saveShapes(); });
     if (ST.shapeEdit) { const v = ST.shapeEdit; ST.shapeEdit = ''; if (btns[v]) pick(v); }
-  } else $('#vowels').style.display = 'none';
+  }
   // ---- マイクの口パク（好みに合わせる）。値はブラウザに保存する（キャラではなく、話す人とマイクに付く値）
   {
     const root = $('#p_lip');
@@ -358,12 +354,11 @@ export function setupUI(env) {
       for (const t of env.TUNE) o.tune[t.key] = r2(tune[t.key]);
       if (LAYERS.some((L) => L.path === '頭/帽子') && !env.PHYS_BY_LAYER['帽子']) o.hat = { sway: r2(HAT_SWAY) };
       if (model.physicsOut) o.physics_tune = model.physicsOut();
-      if (model.mouthShapesOut) o.mouthShapes = model.mouthShapesOut();
       if (model.keyMouthShapesOut) o.keyMouthShapes = model.keyMouthShapesOut();
       o.eyeTune = {}; for (const t of env.EYE_TUNE) o.eyeTune[t.key] = r2(eyeTune[t.key]);
       if (!ta) makeTa();
       ta.value = JSON.stringify(o, null, 1); ta.select();
-      const done = (ok) => { msg.textContent = (ok ? 'コピーしました。' : '下の文字を選んでコピーしてください。') + 'char.json の同じ名前の項目（tune・params・hat・physics_tune・mouthShapes・keyMouthShapes・eyeTune）と置き換えて、モデルを書き出し直すと初期値になります。口の形・口の幅は、「手で動かす」で動かしているときは、そのスライダーの今の値、それ以外のときは、今の初期値です。「動きの好み」の % は、使う人の好みなので、入りません。'; };
+      const done = (ok) => { msg.textContent = (ok ? 'コピーしました。' : '下の文字を選んでコピーしてください。') + 'char.json の同じ名前の項目（tune・params・hat・physics_tune・keyMouthShapes・eyeTune）と置き換えて、モデルを書き出し直すと初期値になります。口の形・口の幅は、「手で動かす」で動かしているときは、そのスライダーの今の値、それ以外のときは、今の初期値です。「動きの好み」の % は、使う人の好みなので、入りません。'; };
       done(false);   // 先に案内を出す（コピーの結果が返ってこない環境がある）
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(ta.value).then(() => done(true), () => done(false));
     });

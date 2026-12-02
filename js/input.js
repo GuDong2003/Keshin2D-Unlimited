@@ -155,31 +155,19 @@ export async function setupInput(env) {
   const LS = await import('./lipsync.js?v=' + JS_V);
   const lipSet = LS.loadSettings();
   ST.lip = null;
-  //                 開き  幅    すぼめ 歯
-  // 母音ごとの口の形。初期値は model.json の mouthShapes（キャラの設定）。操作パネルの「母音の口の大きさ」で変えられ、ブラウザに保存する
+  // 母音ごとの、口の開き（mouthOpen）と幅（mouthWidth）。初期値は model.json の mouthShapes（キャラの設定。開き・幅のほかの項目は、
+  // 式で描く口（前の作り方。外した）の値で、使わない）。口パクで、どのキーをどれだけ開くかに使う
   const SHAPE_KEYS = [
-    { key: 'open', label: '開き（高さ）', min: 0, max: 1, to: 'mouthOpen' },
-    { key: 'width', label: '幅', min: 0.4, max: 1.3, to: 'mouthWidth' },
-    { key: 'y', label: '上下の位置', min: -1, max: 1, to: 'mouthY' },
-    { key: 'lift', label: '開く向き（上へ）', min: 0, max: 1, to: 'mouthLift' },
-    { key: 'round', label: '丸さ（すぼめ）', min: 0, max: 1, to: 'mouthRound' },
-    { key: 'top', label: '上の線の反り', min: -1, max: 1, to: 'mouthTop' },
-    { key: 'point', label: '下のとがり', min: 0, max: 1, to: 'mouthPoint' },
-    { key: 'teeth', label: '歯を見せる', min: 0, max: 1, to: 'mouthTeeth' },
+    { key: 'open', min: 0, max: 1, to: 'mouthOpen' },
+    { key: 'width', min: 0.4, max: 1.3, to: 'mouthWidth' },
   ];
   const SHAPE_DEF = {
-    a: { open: 0.85, width: 1.05, y: 0, lift: 0.15, round: 0, top: 0, point: 0, teeth: 0 },
-    i: { open: 0.3, width: 1.2, y: 0, lift: 0.3, round: 0, top: 0, point: 0, teeth: 1 },
-    u: { open: 0.32, width: 0.5, y: 0, lift: 0.3, round: 1, top: 0, point: 0, teeth: 0 },
-    e: { open: 0.4, width: 1.2, y: 0, lift: 0.2, round: 0, top: 0, point: 0, teeth: 0 },
-    o: { open: 0.75, width: 0.62, y: 0, lift: 0.2, round: 1, top: 0, point: 0, teeth: 0 },
+    a: { open: 0.85, width: 1.05 }, i: { open: 0.3, width: 1.2 }, u: { open: 0.32, width: 0.5 }, e: { open: 0.4, width: 1.2 }, o: { open: 0.75, width: 0.62 },
   };
-  const VOWEL_SHAPE = {}, SHAPE_KEY = MODEL_NAME + '.mouthShapes.v1';
+  const VOWEL_SHAPE = {};
   for (const v of LS.VOWELS) VOWEL_SHAPE[v] = Object.assign({}, SHAPE_DEF[v], (model.mouthShapes || {})[v] || {});
-  const SHAPE_INIT = JSON.parse(JSON.stringify(VOWEL_SHAPE));
-  try { const sv = JSON.parse(localStorage.getItem(SHAPE_KEY) || '{}'); for (const v of LS.VOWELS) for (const k of SHAPE_KEYS) if (typeof (sv[v] || {})[k.key] === 'number') VOWEL_SHAPE[v][k.key] = clamp(sv[v][k.key], k.min, k.max); } catch (e) { /* 保存が使えない環境では初期値 */ }
-  // キーの形の口（描かせた絵を切り替える口）の、母音ごとの形の足し。上の VOWEL_SHAPE はベクターの口の値で、キーの形の口には効かない
-  // （開き・幅を動かしても、形が変わらなかった）。絵の線を、閉じた口のまん中の線から縦に伸び縮み・横に伸び縮み・上下にずらす。
+  // キーの形の口の、母音ごとの形の足し（操作パネルの「母音の口の大きさ」。ブラウザに保存する）。
+  // 絵の線を、閉じた口のまん中の線から縦に伸び縮み・横に伸び縮み・上下にずらす。
   // 初期値は model.json の keyMouthShapes（char.json の同じ名前）。書かなければ、倍率 1・ずれ 0 = 前と同じ形
   const KM_SHAPE_KEYS = [
     { key: 'open', label: '開き（倍率）', min: 0.4, max: 1.6 },
@@ -191,10 +179,10 @@ export async function setupInput(env) {
   const KM_SHAPE_INIT = JSON.parse(JSON.stringify(KM_SHAPE));
   try { const sv = JSON.parse(localStorage.getItem(KM_SHAPE_KEY) || '{}'); for (const v of LS.VOWELS) for (const k of KM_SHAPE_KEYS) if (typeof (sv[v] || {})[k.key] === 'number') KM_SHAPE[v][k.key] = clamp(sv[v][k.key], k.min, k.max); } catch (e) { /* 保存が使えない環境では初期値 */ }
   for (const v of LS.VOWELS) {   // URL の set=（OBS 用の URL）
-    const sv = (URLSET.vowels || {})[v] || {}, T = keyMouth ? KM_SHAPE : VOWEL_SHAPE;
-    for (const k of (keyMouth ? KM_SHAPE_KEYS : SHAPE_KEYS)) if (typeof sv[k.key] === 'number' && isFinite(sv[k.key])) T[v][k.key] = clamp(sv[k.key], k.min, k.max);
+    const sv = (URLSET.vowels || {})[v] || {};
+    for (const k of KM_SHAPE_KEYS) if (typeof sv[k.key] === 'number' && isFinite(sv[k.key])) KM_SHAPE[v][k.key] = clamp(sv[k.key], k.min, k.max);
   }
-  if (keyMouth) keyMouth.shapeMod = KM_SHAPE;
+  keyMouth.shapeMod = KM_SHAPE;
   const P_OF = {}; for (const pr of PARAMS) P_OF[pr.key] = pr;
   const P_WIDTH = P_OF.mouthWidth;
   const lipNow = { vol: 0, top: '' };       // 画面の表示用
@@ -459,5 +447,5 @@ export async function setupInput(env) {
     const bl = autoBlink(time), ed = ST.mode === 'demo';
     target.eyeR = Math.min(bl * (ed ? act.eyeR : 1), 1.2); target.eyeL = Math.min(bl * (ed ? act.eyeL : 1), 1.2);
   }
-  return { GAZE_SPRING, KM_SHAPE, KM_SHAPE_INIT, KM_SHAPE_KEY, KM_SHAPE_KEYS, LS, P_OF, SHAPE_INIT, SHAPE_KEY, SHAPE_KEYS, VOWEL_SHAPE, act, actStop, blink, gazeStep, lipNow, lipSet, mouse, previewMotion, restMouth, startCamera, startMic, stopMic, updateTargets };
+  return { GAZE_SPRING, KM_SHAPE, KM_SHAPE_INIT, KM_SHAPE_KEY, KM_SHAPE_KEYS, LS, P_OF, act, actStop, blink, gazeStep, lipNow, lipSet, mouse, previewMotion, restMouth, startCamera, startMic, stopMic, updateTargets };
 }

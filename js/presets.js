@@ -24,16 +24,9 @@ export const PARAMS = [
   { key: 'mouthOpen', label: '口の開き', min: 0, max: 1, def: 0, k: 32 },
   { key: 'mouthForm', label: '口の形', min: -1, max: 1, def: 0, k: 16 },
   { key: 'mouthWidth', label: '口の幅', min: 0.4, max: 1.3, def: 1, k: 20 },
-  // 口の形 2（model.json の mouthVector.style が 2 のモデルで効く）
-  { key: 'mouthRound', label: '口のすぼめ', min: 0, max: 1, def: 0, k: 22 },
-  { key: 'mouthTeeth', label: '歯を見せる', min: 0, max: 1, def: 0, k: 22 },
   { key: 'mouthWave', label: '口の線の波', min: 0, max: 1, def: 0, k: 14 },
-  { key: 'mouthFang', label: '八重歯', min: 0, max: 1, def: 0, k: 14 },          // 開いた口の、上の線から下がる小さな牙（画面右側）
   { key: 'mouthTongue', label: '舌を出す', min: 0, max: 1, def: 0, k: 14 },      // 閉じた口の線の下に、舌の先を出す（てへ）
-  { key: 'mouthY', label: '口の上下の位置', min: -1, max: 1, def: 0, k: 22 },
-  { key: 'mouthTop', label: '口の上の線の反り', min: -1, max: 1, def: 0, k: 22 },
-  { key: 'mouthPoint', label: '口の下のとがり', min: 0, max: 1, def: 0, k: 22 },
-  { key: 'mouthLift', label: '口の開く向き（上へ）', min: 0, max: 1, def: 0.15, k: 22 },
+  // 式で描く口（前の作り方）の値（すぼめ・歯・八重歯・上下の位置・上の線の反り・下のとがり・開く向き）は、外した。口の形は、キーの形の絵
 ];
 
 export const TUNE = [
@@ -72,7 +65,7 @@ export const TUNE = [
   { key: 'turn', label: '振り向きの髪の流れ', min: 0, max: 2, def: 1 },
   // 動きの味付け（どれも 0 で前と同じ）
   { key: 'strand', label: '髪の房ごとのばらつき', min: 0, max: 2, def: 1 },       // 左右の横髪・後ろ髪の左右が、少しずつ違う速さ・大きさで揺れる
-  // 毛束ごとに分けた髪（model.json の hairLocks）のふわふわ感。毛先の束ごとの遅れ・左右へ伝わる遅れ・上下に弾んだときの広がり・待機中のそよぎ（0 で、髪の全体が 1 つのしなりで動く）
+  // 毛束ごとに分けた髪（model.json の hairClumps）のふわふわ感。毛先の束ごとの遅れ・左右へ伝わる遅れ・上下に弾んだときの広がり・待機中のそよぎ（0 で、髪の全体が 1 つのしなりで動く）
   { key: 'fluff', label: '毛束のふわふわ', min: 0, max: 2.5, def: 1 },
   { key: 'exprLive', label: '表情の切り替わりのはずみ', min: 0, max: 2, def: 1 },  // 目 → まゆ → 口角の順に、少し行きすぎてから落ち着く
   { key: 'link', label: 'まゆ・下まぶたの連動', min: 0, max: 2, def: 1 },          // 視線・まばたき・口に、まゆと下まぶたがついて動く
