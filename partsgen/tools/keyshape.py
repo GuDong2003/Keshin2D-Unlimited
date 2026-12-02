@@ -66,6 +66,14 @@
   --static-min <面積>（eye だけ。--dark-static と一緒に。書かなければ 0 = 前と同じ）: 見本の中の「白目から離れた、濃い塊」のうち、この画素数より小さい物は、
          動かない線にしない。目尻のはねのそばの短い毛・下まつげの点が、白目から離れた小さな塊になり、広げて、シートの帯から四角く抜かれる
          （はねの付け根に、四角い欠けができる）。眉のふち・耳の線・鼻の影（動かない線にしたい物）は、ずっと大きい
+  --no-edge-erode（eye だけ。書かなければ前と同じ）: 帯の太さをならすとき、目頭・目尻の端の細さを、内側へ広げない（端の 22 列で、帯の上のふちが
+         落ちて、目を細めると、目頭でまつげの先が折れた。akuma）。
+  --edge-floor <割合>（eye だけ。--no-edge-erode と一緒に。書かなければ 0 = 前と同じ）: 帯の太さを、まん中の太さのこの割合より細くしない（端の 5% は、その半分まで）。
+         --no-edge-erode のあとも、まばたきの途中で、目頭の端の 8 画素ほどが小さく折れるとき（akuma 0.45）。
+  --crease-key <名前>（eye だけ。書かなければ前と同じ = o50・o70・smileNarrow・o20 の順に、取れた最初のコマ）: 二重の線を、このコマから取る。
+  --lash-top（eye だけ。書かなければ前と同じ）: 濃いまつげの塊は、コマの上のふちに触れていても残す。道具は、コマのふちに触れる塊を
+         目の外の物（輪郭線・耳）として捨てる。開いた目・見開いた目で、まつげのはねがコマの上のふちまで届く絵柄では、帯ごと捨てられて
+         「線が取れません」になる（akuma: 開いた目・見開いた目。まつげに入った画素が 400 ほどしか無い）。--lash-rb と一緒に使う
   --mouth-join <画素>（mouth だけ。書かなければ 0 = 前と同じ）: 口は、色のある塊のうち、いちばん大きい 1 つを使う。閉じた口の線が、まん中で切れている絵柄
          （左右 2 本の線。usagi）では、片側の線しか取れない（確認の絵 _mouth_check で、閉じた口が半分だけになる）。いちばん大きい塊と、横にこの画素以内で並び、
          高さが重なる塊も、同じ口に入れ、切れ目の列は、両側の線の高さをまっすぐつなぐ。切れ目の幅より大きく、口から離れた唇のつや・鼻の影までは届かない値にする（例 40）
@@ -90,6 +98,10 @@ SOFT_LINES = False         # 下まつげ・目尻の絵を、肌より暗いぶ
 LASH_RB = 30               # 濃いまつげと見なす、赤みの幅（R − B が、これ未満。--lash-rb。30 なら前と同じ）
 MOUTH_JOIN = 0             # 口の、いちばん大きい塊と、横にこの画素以内で並ぶ塊も、同じ口に入れる（--mouth-join。0 なら前と同じ）
 LASH_LUM = 84              # 濃いまつげと見なす、明るさの上限（--lash-lum。84 なら前と同じ）
+LASH_TOP = False           # 濃いまつげの塊は、コマの上のふちに触れていても残す（--lash-top。False なら前と同じ）
+EDGE_FLOOR = 0.0          # --edge-floor: 帯の太さの下限（まん中の太さの割合。0 なら前と同じ）
+NO_EDGE_ERODE = False     # 帯の太さのならしで、目頭・目尻の端の細さを内側へ広げない（--no-edge-erode。False なら前と同じ）
+CREASE_KEY = None         # 二重の線を取るコマ（--crease-key。None なら前と同じ = o50・o70・smileNarrow・o20 の順に、取れた最初のコマ）
 
 
 def dark_static(ref):
@@ -285,14 +297,14 @@ def eye_masks(c, skin_ref, static=None):
         keep = np.zeros((CH, CW), bool)
         for k in range(1, n):
             x, y, w, h, a = st[k]
-            if a < amin or x <= 1 or x + w >= CW - 1 or y + h >= CH - 1 or y <= 1:
+            if a < amin or x <= 1 or x + w >= CW - 1 or y + h >= CH - 1 or (y <= 1 and not top_ok):
                 continue
             if cen[k][1] > CH * 0.86 or cen[k][0] > CW * 0.93 or cen[k][1] < CH * 0.1:
                 continue
             keep[lab == k] = True
         return keep & mask
 
-    dk = inner(lashdark, amin=40)
+    dk = inner(lashdark, amin=40, top_ok=LASH_TOP)
     if LASH_FILL:
         # 目尻のはねの中の、赤みのある暗い影は、濃いまつげの色の条件から外れて、帯の中の穴になる。帯に囲まれた小さな穴だけを、帯に入れる
         ff_ = dk.astype(np.uint8).copy(); m_ = np.zeros((CH + 2, CW + 2), np.uint8); cv2.floodFill(ff_, m_, (0, 0), 2)
@@ -491,10 +503,87 @@ def eye_lines(lash, white, xr=None):
     # 帯の上のふちは、上へ出る毛（はね）を除いた、帯の本体のふち。太さを、左右 ±22 列の最小でならしてから、B から引く
     th = np.maximum(B2 - T2, 2)
     k = 22; p = np.pad(th, k, mode="edge")
-    th = np.array([p[i:i + 2 * k + 1].min() for i in range(len(th))], np.float32)
+    th_min = np.array([p[i:i + 2 * k + 1].min() for i in range(len(th))], np.float32)
+    if NO_EDGE_ERODE:
+        # --no-edge-erode: 両側 ±22 列の最小は、目頭・目尻の端の細さ（2 画素）を、内側 22 列まで広げ、そこで帯の上のふち T が
+        # B まで落ちる（akuma: 開いた目の目頭の手前で、帯の太さが 26 → 1.3 に崩れた。細めた目のキーは 28 のまま）。
+        # 目を細めると、その列だけ帯の動きが無くなり、まつげの先が取り残されて、目頭で「カクッ」と折れ、縦の筋になった。
+        # 端の側（両端の 3 割）は、まん中の側だけを見る片側の最小にする（はね = まん中の太さの山は、これまでどおり削る）
+        n_ = len(th); mid_ = n_ // 2
+        th_in = np.array([th[i:min(n_, i + k + 1)].min() if i < mid_ else th[max(0, i - k):i + 1].min() for i in range(n_)], np.float32)
+        u_ = np.linspace(0.0, 1.0, n_, dtype=np.float32)
+        w_ = np.clip((np.abs(u_ - 0.5) - 0.18) / 0.14, 0.0, 1.0)
+        th = th_min * (1.0 - w_) + np.maximum(th_min, th_in) * w_
+        if EDGE_FLOOR > 0:
+            # --edge-floor <割合>: 帯の太さを、まん中の太さのこの割合より細くしない（端の 5% だけ、半分まで下げる）。
+            # 開いた目の絵は、目頭の端で急に細く終わるので、端の 10 列ほどは、帯の上のふち T が下のふち B に張り付き、
+            # まばたきの途中で、目頭の先が取り残されて小さく折れた（akuma。--no-edge-erode のあとに残った約 8 画素）
+            core_ = float(np.median(th[n_ // 4: 3 * n_ // 4]))
+            e_ = np.clip(np.minimum(u_, 1.0 - u_) / 0.05, 0.0, 1.0)
+            th = np.maximum(th, EDGE_FLOOR * core_ * (0.5 + 0.5 * e_))
+    else:
+        th = th_min
     T2 = B2 - smooth1(th, 6.0)
     B2 = np.maximum(B2, T2 + 2); L2 = np.maximum(L2, B2)
     return xa, xb, T2, B2, L2
+
+
+def eye_diag(out, data):
+    """確かめの数字を出す（出力のファイルは変えない）。
+    閉じた目の目頭のせり出し: 開いた目のまつげの目頭の端（画面左の目の、右の端）より、閉じた目のまつげが、鼻の側へ出ていないか
+    （出ていると、目を閉じたとき、目と目が近く見える。char.json の key_eye_adjust で、dx・sx を直す）。
+    二重の線の、開いた目での余裕: エンジンは、二重の線を、帯の動きの keyEyeCreaseFollow（書かなければ 0.4）だけ動かす。
+    開いた目で、線が、帯の上のふち T より上に見えるか（負なら、帯の下に隠れる）"""
+    keys = data.get("keys", {})
+    def xmax(n):
+        p_ = os.path.join(out, "eye_%s.png" % n)
+        if not os.path.isfile(p_):
+            return None
+        a_ = np.asarray(Image.open(p_).convert("RGBA"))[..., 3] > 128
+        xs_ = np.where(a_.any(0))[0]
+        return int(xs_.max()) if len(xs_) else None
+    xo = xmax("open") if "open" in keys else None
+    if xo is not None:
+        for n in ("closed", "smileClosed", "o20", "smileNarrow", "shut"):
+            xk = xmax(n) if n in keys else None
+            if xk is None:
+                continue
+            d_ = xk - xo
+            print("目頭の端: %-11s %+d（開いた目より、鼻の側へ + 画素）%s" % (n, d_, "  注意: 閉じると目と目が近く見える。char.json の key_eye_adjust（dx・sx）を検討" if d_ >= 12 else ""))
+    if "open" in keys:
+        # 目頭の段: 開いた目の帯だけが細く、ほかのキーの帯は太いままの列が、目頭の側（右の 30%）に、いくつあるか。
+        # 多いと、目を細めたとき、その列で、まつげの先が取り残されて折れる・縦の筋になる（--no-edge-erode で減る。akuma の o50: 41 → 19 列）
+        ko = keys["open"]
+        tho = np.array(ko["B"], np.float32) - np.array(ko["T"], np.float32)
+        half_ = 0.5 * float(np.median(tho[len(tho) // 4: 3 * len(tho) // 4]))
+        for n in ("o70", "o50", "smileNarrow", "jito"):
+            if n not in keys:
+                continue
+            kn = keys[n]
+            x0_, x1_ = max(ko["xa"], kn["xa"]), min(ko["xb"], kn["xb"])
+            cnt_ = sum(1 for x in range(int(x1_ - 0.3 * (x1_ - x0_)), x1_ + 1)
+                       if tho[x - ko["xa"]] < half_ and kn["B"][x - kn["xa"]] - kn["T"][x - kn["xa"]] >= half_)
+            print("目頭の段: %-11s 開いた目の帯だけが細い列 %d%s" % (n, cnt_, "  注意: 目を細めると、目頭でまつげの先が折れる。末尾に --no-edge-erode" if cnt_ >= 25 and not NO_EDGE_ERODE else ""))
+    ck = (data.get("crease") or {}).get("key")
+    cp_ = os.path.join(out, "eye_crease.png")
+    if ck in keys and "open" in keys and os.path.isfile(cp_):
+        a_ = np.asarray(Image.open(cp_).convert("RGBA"))[..., 3].astype(np.float32)
+        ko, kc = keys["open"], keys[ck]
+        res_ = {f: [] for f in (0.4, 0.85)}
+        for x in range(max(ko["xa"], kc["xa"]), min(ko["xb"], kc["xb"]) + 1, 2):
+            col = a_[:, x]
+            if col.sum() < 255:
+                continue
+            yc = float((np.arange(len(col)) * col).sum() / col.sum())
+            to, tc = ko["T"][x - ko["xa"]], kc["T"][x - kc["xa"]]
+            if to is None or tc is None:
+                continue
+            for f in res_:
+                res_[f].append(to - (yc + (to - tc) * f))
+        if res_[0.4]:
+            m4, m85 = float(np.median(res_[0.4])), float(np.median(res_[0.85]))
+            print("二重の線（%s から）の、開いた目での余裕（帯の上のふちより上が +）: 0.4 で %+.1f、0.85 で %+.1f%s" % (ck, m4, m85,
+                  "  注意: 0.4 では、開いた目で、二重の線が帯に隠れる。char.json に \"keyEyeCreaseFollow\": 0.85〜0.9 を検討" if m4 <= 3 else ""))
 
 
 def do_eye(work, sheet, grid, names, refjson, nohair):
@@ -547,7 +636,7 @@ def do_eye(work, sheet, grid, names, refjson, nohair):
     # まつげのはねに切られて別の塊になり、右の 4 割しか取れなかった（目を閉じると、短い切れ端だけが、まぶたに浮いて見えた）。
     # エンジンは、この 1 本を、まつげの下に敷いて、帯の動きの 4 割だけ動かす（開いた目では、左半分が、まつげの下に隠れる）
     crease_view = None
-    for nm_ in ("o50", "o70", "smileNarrow", "o20"):
+    for nm_ in ((CREASE_KEY,) if CREASE_KEY else ("o50", "o70", "smileNarrow", "o20")):
         r_ = next((r2_ for r2_ in res if r2_[0] == nm_), None)
         if r_ is None or LN.get(nm_) is None:
             continue
@@ -624,6 +713,7 @@ def do_eye(work, sheet, grid, names, refjson, nohair):
         tiles.append(np.hstack([c.astype(np.uint8), v]))
         print("%-12s ずれ dx %+d dy %+d  肌の差 %+.0f %+.0f %+.0f  開き（まん中） %.1f  帯の太さ %.1f  白目 %d" % (name, dx, dy, *dskin, float((L - B)[len(B) // 2]), float((B - T)[len(B) // 2]), int(white.sum())))
     json.dump(data, open(jp, "w"))
+    eye_diag(out, data)
     chk = np.vstack(tiles)
     p = os.path.join(out, "_eye_check_%s.png" % os.path.splitext(os.path.basename(sheet))[0])
     Image.fromarray(chk).save(p); print(p)
@@ -746,6 +836,14 @@ if __name__ == "__main__":
         i_ = sys.argv.index("--lash-rb"); LASH_RB = float(sys.argv[i_ + 1]); del sys.argv[i_:i_ + 2]
     if "--lash-lum" in sys.argv:
         i_ = sys.argv.index("--lash-lum"); LASH_LUM = float(sys.argv[i_ + 1]); del sys.argv[i_:i_ + 2]
+    if "--lash-top" in sys.argv:
+        LASH_TOP = True; sys.argv.remove("--lash-top")
+    if "--edge-floor" in sys.argv:
+        i_ = sys.argv.index("--edge-floor"); EDGE_FLOOR = float(sys.argv[i_ + 1]); del sys.argv[i_:i_ + 2]
+    if "--no-edge-erode" in sys.argv:
+        NO_EDGE_ERODE = True; sys.argv.remove("--no-edge-erode")
+    if "--crease-key" in sys.argv:
+        i_ = sys.argv.index("--crease-key"); CREASE_KEY = sys.argv[i_ + 1]; del sys.argv[i_:i_ + 2]
     if "--mouth-join" in sys.argv:
         i_ = sys.argv.index("--mouth-join"); MOUTH_JOIN = int(sys.argv[i_ + 1]); del sys.argv[i_:i_ + 2]
     if len(sys.argv) < 8 or sys.argv[1] not in ("eye", "mouth"):

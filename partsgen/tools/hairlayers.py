@@ -127,6 +127,64 @@ def auto_axis(a, x0, y0):
     return [float(x0 + band.mean()), float(y0 + top)], [float(x0 + bx.mean()), float(y0 + bot)]
 
 
+def clip_base_gaps(placed, bn, clump_names, opt, out):
+    """前の土台（頭頂ベース）の、前髪のすき間からおでこへのぞく所を、透明にする（char.json の hair_base_clip_gaps。"format": 2 の初期値に入っている）。
+    土台は、前髪の裏を埋めるための物なのに、おでこまで下りて描かれると、前髪の毛先どうしのすき間から、髪の色（紫など）がのぞき、
+    おでこが髪の色に染まって見える（akuma。usagi は erase を 3 つ書いてしのいでいた）。
+    やり方: 前の房（前髪・横髪）の無い所のうち、髪のシルエットの左右の幅の中で、下の端（顔の側）とつながる所 = おでこと、毛先どうしのすき間。
+    そこを margin 画素ふくらませ、feather 画素ぼかして、土台から抜く。頭の外側（背景）は、幅の外なので、たどらない（頭頂の外周を削らない）。
+    土台に erase を書いた層（usagi）は、"clip_gaps": true と書かない限り、しない（前と同じ）。"clip_gaps": false でも、しない"""
+    img, bx0, by0, root, tip, be = placed[bn]
+    cg = be.get('clip_gaps')
+    if cg is False or (cg is None and be.get('erase')):
+        print('  %-12s おでこのくり抜き: しない（%s）' % (bn, 'clip_gaps: false' if cg is False else 'erase を書いた層'))
+        return
+    margin, feather = int(opt.get('margin', 24)), float(opt.get('feather', 12))
+    boxes = [(placed[n][1], placed[n][2], placed[n][1] + placed[n][0].shape[1], placed[n][2] + placed[n][0].shape[0]) for n in [bn] + clump_names]
+    X0, Y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
+    X1, Y1 = max(b[2] for b in boxes), max(b[3] for b in boxes) + 40
+    W, H = X1 - X0, Y1 - Y0
+    base_a = np.zeros((H, W), np.float32); clump_a = np.zeros((H, W), np.float32)
+    base_a[by0 - Y0:by0 - Y0 + img.shape[0], bx0 - X0:bx0 - X0 + img.shape[1]] = img[..., 3] / 255
+    for n in clump_names:
+        ci, cx0, cy0 = placed[n][0], placed[n][1], placed[n][2]
+        sl = (slice(cy0 - Y0, cy0 - Y0 + ci.shape[0]), slice(cx0 - X0, cx0 - X0 + ci.shape[1]))
+        clump_a[sl] = np.maximum(clump_a[sl], ci[..., 3] / 255)
+    hair = (base_a > 0.5) | (clump_a > 0.5)
+    in_span = np.zeros((H, W), bool)
+    rows = np.where(hair.any(1))[0]
+    last = None
+    for y in range(H):
+        if hair[y].any():
+            xs = np.where(hair[y])[0]; last = (xs.min(), xs.max())
+        if last is not None and y >= rows.min():
+            in_span[y, last[0]:last[1] + 1] = True               # 髪の下の余白の行は、すぐ上の行の幅のまま延ばす
+    free = ((clump_a <= 0.5) & in_span).astype(np.uint8)
+    n_, lab = cv2.connectedComponents(free, connectivity=4)
+    # 起点: 土台の下の端より下の、髪の幅の中の空き（顔の側）。そこから、前の房の無い所をたどって、つながる所（おでこ・毛先どうしのすき間）
+    yb = int(np.where((base_a > 0.5).any(1))[0].max()) + 1
+    low = np.unique(lab[yb:][free[yb:] > 0])
+    fore = np.isin(lab, low[low > 0])
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * margin + 1,) * 2)
+    cut = cv2.dilate(fore.astype(np.uint8), k).astype(np.float32)
+    if feather > 0:
+        cut = cv2.GaussianBlur(cut, (0, 0), feather)
+    cut_b = cut[by0 - Y0:by0 - Y0 + img.shape[0], bx0 - X0:bx0 - X0 + img.shape[1]]
+    a0 = img[..., 3].copy()
+    img[..., 3] = a0 * (1 - cut_b)
+    gone = int(((a0 > 128) & (img[..., 3] <= 128)).sum())
+    print('  %-12s おでこのくり抜き: 前髪のすき間から、おでこへのぞく所を %d 画素 透明にした（margin %d・feather %.0f）' % (bn, gone, margin, feather))
+    # 確認の絵: 左 = 切る前、中 = 切ったあと、右 = 赤が切った所（背景は緑）
+    def on_bg(a, rgb):
+        return rgb * (a[..., None] / 255) + np.array([140, 200, 150], np.float32) * (1 - a[..., None] / 255)
+    rgb = img[..., :3]                                              # 色は、不透明度を掛けていない色
+    before, after = on_bg(a0, rgb), on_bg(img[..., 3], rgb)
+    red = before.copy(); m_ = (a0 > 128) & (img[..., 3] <= 128); red[m_] = red[m_] * 0.4 + np.array([255, 0, 0]) * 0.6
+    sheet = np.hstack([before, np.full((img.shape[0], 8, 3), 255.0), after, np.full((img.shape[0], 8, 3), 255.0), red])
+    s_ = 1800.0 / sheet.shape[1]
+    Image.fromarray(np.clip(sheet, 0, 255).astype(np.uint8)).resize((1800, int(sheet.shape[0] * s_)), Image.LANCZOS).save(os.path.join(out, '_layers_base_clip.png'))
+
+
 def main():
     cfg_p = sys.argv[1]
     cfg = json.load(open(cfg_p, encoding='utf-8'))
@@ -251,6 +309,8 @@ def main():
         bases = [n for n in names if placed[n][5].get('role') == 'base']
         if len(bases) > 1:
             sys.exit('%s: role "base" の層は、1 つだけにします（%s）' % (part, '・'.join(bases)))
+        if part == 'front' and bases and isinstance(cfg.get('base_clip_gaps'), dict):
+            clip_base_gaps(placed, bases[0], [n for n in names if n not in bases], cfg['base_clip_gaps'], out)
         ents = []
         for n in names:
             img, x0, y0, root, tip, e = placed[n]

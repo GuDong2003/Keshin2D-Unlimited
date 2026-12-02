@@ -4,7 +4,8 @@
 # 前は s70_layer_ops.py の、いちばん外のループだった（Unlimited のリファクタリングの段階 2 で、中身を変えずに関数にした。continue → return）
 
 # ---------- レイヤーの、折れ線より上を消し、見える区間の切り口に輪郭線を引く（char.json の layer_ops の {"op": "layer_cut_curve", ...}、前の書き方では layer_cut_curve。書かなければ、しない = 前と同じ）
-#   [{"layer": "上腕左", "pts": [[x, y], ...]（3 倍の絵。左から右へ）, "feather": 1.5, "line_x": [x0, x1], "line_width": 9, "line_color": [R, G, B]}]
+#   [{"layer": "上腕左", "pts": [[x, y], ...]（3 倍の絵。左から右へ）, "feather": 1.5, "line_x": [x0, x1], "line_width": 9, "line_color": [R, G, B], "side": "below"}]
+#   side: "below" で、折れ線より下を消す（書かなければ、上を消す = 前と同じ）
 #   折れ線の x の範囲だけで、折れ線より上を透明にする。line_x の区間だけ、切り口のすぐ下に、輪郭線を引き直す（line_color を書かなければ、
 #   折れ線の始まりのまわりの、そのレイヤーの暗い線の色）。描かせた袖の、肩の付け根の描き足しが、胴の肩の線より上へ、白いお山になって
 #   はみ出し、袖の上の線と、胴の肩の角が、段差になった（usagi）。確認の絵: 作業フォルダの _check/cut_curve_<番号>.png
@@ -22,6 +23,10 @@ def op_layer_cut_curve(cc_, ci_):
     in_x_ = (xs_ >= pts_[0][0]) & (xs_ <= pts_[-1][0])
     fe_ = max(0.5, float(cc_.get("feather", 1.5)))
     keep_ = np.where(in_x_[None, :], np.clip((yy_ - cy_[None, :]) / fe_ + 0.5, 0.0, 1.0), 1.0)
+    if cc_.get("side") == "below":
+        # "side": "below"（書かなければ "above" = 前と同じ）: 折れ線より下を消す。体の絵（シャツ）の、服のすそより下に写っている太ももを消して、
+        # 脚は、別に描かせた脚の絵（すその後ろ）だけから出す（体の絵の下の端で、太ももが平らに切れて、継ぎ目になるため。akuma）
+        keep_ = np.where(in_x_[None, :], np.clip((cy_[None, :] - yy_) / fe_ + 0.5, 0.0, 1.0), 1.0)
     na_ = (ca_ * keep_).astype(np.float32)
     nr_ = cr_.astype(np.float32).copy()
     if cc_.get("line_x") and float(cc_.get("line_width", 0)) > 0:

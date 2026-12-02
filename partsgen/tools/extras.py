@@ -27,6 +27,7 @@ import sys, os, json
 import numpy as np
 import cv2
 from PIL import Image
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # python -I では、このフォルダが読み込み先に入らない
 from charfmt import with_defaults
 
 sys.stdout.reconfigure(encoding="utf-8"); sys.stderr.reconfigure(encoding="utf-8")

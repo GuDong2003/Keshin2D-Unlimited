@@ -1,5 +1,5 @@
 {
- "_comment": "char.json に \"format\": 2 と書いたとき（Keshin2D Unlimited の書き方）の、書かなかった項目の初期値。値は usagi で決めた物（全身・ふわふわの動き・顔の仕上げ・カメラの口）。char.json に同じ項目を書けば、書いた値が勝つ（中が {…} の項目は、書いた中の項目だけ入れ替わる）。null と書くと、その項目を使わない。読むのは partsgen/tools/charfmt.py",
+ "_comment": "char.json に \"format\": 2 と書いたとき（Keshin2D Unlimited の書き方）の、書かなかった項目の初期値。値は usagi で決めた物（全身・ふわふわの動き・顔の仕上げ・カメラの口・表情のセット = 12 個の表情と、斜線の無い赤面・目のキーのごみ消し・白目のふちをなじませる sclera_soft_default）。char.json に同じ項目を書けば、書いた値が勝つ（中が {…} の項目は、書いた中の項目だけ入れ替わる）。null と書くと、その項目を使わない。読むのは partsgen/tools/charfmt.py",
  "bodyY": {"up": 82, "down": 135, "pitchScale": 20, "lrDip": 54, "lrRef": 150, "shakeDip": 42, "nodKick": 48, "breath": 18, "f": 1.85, "d": 0.5},
  "headSpring": {"f": 2.5, "d": 0.9},
  "mouseRoll": 0.7,
@@ -14,5 +14,23 @@
  "key_mouth_no_teeth": true,
  "key_mouth_lighten": {"lift": 0.45, "target": [255, 224, 232]},
  "iris_hl_split": true,
- "alpha_full": 250
+ "alpha_full": 250,
+ "blush_lines": false,
+ "eyec_ref_scale": 1.4,
+ "key_eye_clean": {"keys": ["open", "o70", "o50", "o20", "closed", "smileClosed", "smileNarrow", "sad", "glare", "jito", "shut", "wide"], "grow": 6},
+ "sclera_soft_default": {"tint_px": 16, "strength": 0.85, "blur": 0, "top_keep": 0.25, "ref": "輪郭ベース"},
+ "expr": {
+  "怒り": {"eyeTilt": 0.4, "browAngle": 1, "browY": -0.45, "mouth": {"pout": 1}},
+  "照れ": {"eyeSmile": 0.7, "browAngle": -0.3, "cheek": 0.35, "mouth": {"omega": 1}},
+  "にやり": {"eyeMul": 0.62, "eyeTilt": 0.35, "browAngle": 0.35, "browY": -0.15, "cheek": 0.3, "mouth": {"closed": 1}},
+  "困り": {"eyeTilt": -0.35, "browAngle": -1.2, "browY": 0.2, "browForm": -1.2, "browShow": 0.4, "cheek": 0.25, "mouth": {"wavy": 1}},
+  "ハート": {"diffs": ["ハート"], "cheek": 0.35, "mouth": {"closed": 1}},
+  "キラキラ": {"diffs": ["しいたけ"], "browY": 0.4, "cheek": 0.35, "mouth": {"o": 0.5, "closed": 0.5}},
+  "ぐるぐる": {"diffs": ["ぐるぐる"], "browAngle": -0.8, "mouth": {"wavy": 1}},
+  "むぅ": {"cheek": 0.35, "browAngle": 0.3, "browY": -0.1, "mouth": {"pout": 1}}
+ },
+ "exprHide": ["ジト目", "蔑む", "青ざめ", "ウインク", "てへ", "わーい", "にこ", "笑顔", "閉じ目", "ω", "びっくり"],
+ "hair_base_clip_gaps": {"margin": 24, "feather": 12},
+ "iris_fit_lid": {"top_overlap": 4, "bot_overlap": 4, "max_aspect": 1.18, "min_scale": 1.0},
+ "exprAlt": {"にこ": "照れ", "笑顔": "照れ", "閉じ目": "照れ", "ω": "にやり", "てへ": "にやり", "青ざめ": "困り", "びっくり": "ぽかん", "わーい": "キラキラ", "ウインク": "にしし", "ジト目": "むぅ", "蔑む": "むぅ"}
 }

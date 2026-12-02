@@ -49,6 +49,13 @@ def layer_ops_list_(char):
         n = count.get(k, 0)
         count[k] = n + 1
         (post if (after_hair if n_hair else k in OPS_POST_KINDS) else pre).append((k, o, n))
+    # 白目のふちをなじませる処理の初期値（char.json の sclera_soft_default。"format": 2 の初期値に入っている）。
+    # layer_ops に sclera_soft を自分で書いたキャラ（usagi）は、そちらだけを行う（2 回はしない）。使わないキャラは "sclera_soft_default": null
+    ssd = char.get("sclera_soft_default")
+    if isinstance(ssd, dict) and not any(k == "sclera_soft" for k, _, _ in pre + post):
+        n = count.get("sclera_soft", 0)
+        count["sclera_soft"] = n + 1
+        pre.append(("sclera_soft", dict(ssd, op="sclera_soft"), n))
     return pre, post
 
 

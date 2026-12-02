@@ -96,6 +96,25 @@ if os.environ.get("EXTRAS_DIR"):
         spec.insert(i_ + 1, (e_["name"], e_.get("path", spec[i_][1]), (r_, a_), False))
         EXTRA_NAMES.add(e_["name"])
         print("extras: %s の上に %s" % (e_["after"], e_["name"]))
+    # "before": 置き換えずに、指定したレイヤーのすぐ下へ足す（書かなければ何もしない = 前と同じ）。
+    #   {"name": レイヤー名, "job": 番号, "before": その下に入れるレイヤー名, "path": パス（省略で、そのレイヤーと同じ）}
+    #   背中の羽のように、後ろ髪（いちばん下の「後ろ髪2」。髪の段階で、髪の層・房に置き換わる場所）より奥に置く物。
+    #   動きは path で決まる（羽は "上半身"。書かないと、後ろ髪と同じ、頭の動きになる）。同じ before を何枚か書くと、書いた順（下から上）に並ぶ
+    for e_ in EXTRAS.get("layers", []):
+        if not e_.get("before") or e_.get("after"):
+            continue
+        f_ = os.path.join(os.environ["EXTRAS_DIR"], (EXTRAS.get("jobs", {}).get(e_["job"]) or {}).get("out", "_no_job_%s" % e_["job"]) + "_placed.png")
+        names_ = [n_ for n_, *_ in spec]
+        if e_["before"] not in names_ or not os.path.isfile(f_):
+            print("extras: %s は足しません（絵が無いか、レイヤーがありません）" % e_["name"])
+            continue
+        i_ = names_.index(e_["before"])
+        r_, a_ = load(f_)
+        a_[a_ < 0.03] = 0
+        a_ = clip_x_(a_, e_)
+        spec.insert(i_, (e_["name"], e_.get("path", spec[i_][1]), (r_, a_), False))
+        EXTRA_NAMES.add(e_["name"])
+        print("extras: %s の下に %s" % (e_["before"], e_["name"]))
 
 # char.json の neck_fit: {"y": 行, "x": [左, 右]}（3 倍の絵の画素。書かなければ、しない = 前と同じ）
 #   首の絵を、横にだけ伸び縮みさせて、その行での左右の端（輪郭線の外側）を、基準画像（01_base_nohair）の首の端に合わせる。

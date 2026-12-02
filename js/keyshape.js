@@ -57,7 +57,10 @@ export function setupKeyShapes(env) {
     // 開いた目では、左半分が、まつげの帯とはねの下に隠れる（描かれた絵と同じ）。目を閉じると、帯が下がって、線の全体が、まぶたに残る
     // （開いた目のコマから取ると、見えている右の 4 割しか取れず、閉じた目の上に、短い切れ端が浮いた）
     const ck = model.keyEyeCrease, cL = byName['目キー_crease' + key];
-    const crease = cL && ck && K[ck] ? mk('crease', cL, K[ck].k, 0.4) : null;
+    // model.keyEyeCreaseFollow（char.json。書かなければ 0.4 = 前と同じ）: 二重の線が、帯の動きの何割だけ動くか。二重の幅がせまい絵柄で、
+    // 4 割では、目を開けると、半目のコマから取った線が、帯の下に全部隠れた（akuma: 0.88 で、帯の上に見える）
+    const cf = typeof model.keyEyeCreaseFollow === 'number' ? clamp(model.keyEyeCreaseFollow, 0, 1.2) : 0.4;
+    const crease = cL && ck && K[ck] ? mk('crease', cL, K[ck].k, cf) : null;
     const has = (nm) => !!K[nm];
     // 途中のキー（o20・o50・o70）を置く「開きの値」は、名前の数字ではなく、その絵の実際の開き（目のまん中あたりの、上下のまぶたの間の高さ ÷ 開いた目の高さ）にする。
     // 描かせたコマは、指示どおりの開きにならない（kurage02: 「ほぼ閉じ（2 割）」のコマの開きが 35% あった）。名前の数字の位置に置くと、

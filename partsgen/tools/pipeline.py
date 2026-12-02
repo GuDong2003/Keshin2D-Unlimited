@@ -10,6 +10,8 @@
   pipeline.py model   <キャラ名> [モデル名]    モデルを書き出す。成功したときだけ models/<モデル名> を差し替える
   pipeline.py shots   <キャラ名> [モデル名]    決まった姿勢を一括で撮る（regress.py shoot）
   pipeline.py audit   <キャラ名> [モデル名]    各パーツを単体で緑の背景に出す（parts_audit.py）。作業フォルダの _audit/
+  pipeline.py calib   <キャラ名> [モデル名]    基準画像とモデルを、数字で照らし合わせる（base_calib.py。目の高さ・瞳とまぶた・閉じた目・二重の線・口・おでこ）。
+                                           モデルは変えない。作業フォルダの _check/calib.txt
   pipeline.py fidelity <キャラ名> [モデル名]   元の絵・00_base・モデルの顔を同じ大きさで並べる（fidelity.py）。作業フォルダの _check/fidelity.png
   pipeline.py status  <キャラ名>               作業フォルダに、どの絵があるかを出す
 
@@ -149,7 +151,7 @@ def eye_ref(o):
 
 def eyec_ref(o):
     """閉じた目・片目の涙・目のキーの形のシートを描かせるときの見本: 髪なしの絵の、画面左の目のまわりを、横 3:縦 2 で切り出して 1536×1024 にする
-    （大きさは char.json の eyec_ref_scale = 目の箱の幅の何倍か。既定 1.25。位置は eyec_ref_shift = [dx, dy]。既定は、瞳の中心がまん中）。
+    （大きさは char.json の eyec_ref_scale = 目の箱の幅の何倍か。"format": 2 の初期値は 1.4（上まつげのはねが、上のふちに触れないように）。位置は eyec_ref_shift = [dx, dy]。既定は、瞳の中心がまん中）。
     描かせる絵は、この見本と同じキャンバス・同じ位置に描かせる。切り出した範囲は _eyec_ref.json に残し、build2.py が、
     その範囲へ縮めて置く（画面右の目へは、左右を返して置く）。位置を合わせて小さく描かせるより、ずれが小さい"""
     from PIL import Image
@@ -513,6 +515,11 @@ def audit(o):
     sys.exit(subprocess.run(PY + ["-X", "utf8", os.path.join(HERE, "parts_audit.py"), os.path.join(ROOT, "models", name), os.path.join(o.work, "_audit")]).returncode)
 
 
+def calib(o):
+    name = (o.args[0] if o.args else o.char)
+    sys.exit(subprocess.run(PY + [os.path.join(HERE, "base_calib.py"), o.char, name, o.work]).returncode)
+
+
 def fidelity(o):
     """元の絵に似ているかを見るための、並べた絵を作る。モデルがまだ無ければ、元の絵と 00_base だけ並べる"""
     name = (o.args[0] if o.args else o.char)
@@ -585,7 +592,7 @@ def install_upscaler(o):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["check", "install-upscaler", "draw", "upscale", "place", "face", "model", "shots", "audit", "fidelity", "status"])
+    ap.add_argument("cmd", choices=["check", "install-upscaler", "draw", "upscale", "place", "face", "model", "shots", "audit", "calib", "fidelity", "status"])
     ap.add_argument("char", nargs="?")
     ap.add_argument("args", nargs="*")
     ap.add_argument("--work", help="キャラ 1 体の作業フォルダ（英数字だけのパス）。置き場所ごと変えるのは、環境変数 KESHIN2D_WORK")
@@ -600,4 +607,4 @@ if __name__ == "__main__":
     if not o.char:
         ap.error("キャラ名を指定してください（例: pipeline.py %s mychara）" % o.cmd)
     setup(o)
-    {"draw": draw, "upscale": upscale, "place": place, "face": face, "model": model, "shots": shots, "audit": audit, "fidelity": fidelity, "status": status}[o.cmd](o)
+    {"draw": draw, "upscale": upscale, "place": place, "face": face, "model": model, "shots": shots, "audit": audit, "calib": calib, "fidelity": fidelity, "status": status}[o.cmd](o)

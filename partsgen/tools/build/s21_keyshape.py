@@ -10,6 +10,15 @@
 KEY_DIR = os.environ.get("KEY_DIR", "")
 KEY_CLEAN_CHK_ = {}                      # key_eye_clean の確認の絵（消す前と、あと）
 KEY_EYE, KEY_EYE_IMG, KEY_EYE_POS, KEY_MOUTH, KEY_MOUTH_IMG = None, {}, None, None, {}
+# char.json の key_eye_adjust: {"キーの名前": {"sx": 横の倍率, "sy": 縦の倍率, "dx": 画素, "dy": 画素}}（書かなければ、しない = 前と同じ）。
+# そのキーの絵と線だけを、key_eye_scale・key_eye_dy に重ねて、瞳の中心を軸に縮め・ずらす（3 倍の絵の画素）。dx は、鼻の側（目頭の側）が +、外が −
+#（画面右の目には、左右を返して効く）。dy は + で下。"crease"・"under"・"corner"（二重の線・下まつげ・目尻の線の絵）にも書ける。
+# 描かせたシートの閉じた目（closed・smileClosed）が、開いた目より目頭の側へ寄って・大きく描かれ、目を閉じると、目と目が近く・大きく見えたとき（akuma）
+def key_eye_adj_(nm_):
+    a_ = (CHAR.get("key_eye_adjust") or {}).get(nm_)
+    if not a_:
+        return None
+    return float(a_.get("sx", 1.0)), float(a_.get("sy", 1.0)), float(a_.get("dx", 0.0)), float(a_.get("dy", 0.0))
 if KEY_DIR and os.path.isfile(os.path.join(KEY_DIR, "eye.json")) and os.path.isfile(os.path.join(pdir, "manifest.json")):
     KEY_EYE = json.load(open(os.path.join(KEY_DIR, "eye.json")))
     kb_ = KEY_EYE["box"]
@@ -29,6 +38,36 @@ if KEY_DIR and os.path.isfile(os.path.join(KEY_DIR, "eye.json")) and os.path.isf
     kwS_, khS_ = int(round(kw_ * KSX_)), int(round(kh_ * KSY_))
     kxL_ = int(round(cxL_ - (cxL_ - kb_[0]) * KSX_)); kxR_ = int(round(cxR_ - (cxR_ - x0R_) * KSX_))
     kyL_ = int(round(cyL_ - (cyL_ - kb_[1]) * KSY_))
+    if auto_on_("closed"):
+        # auto_calib の closed: 目を閉じた・細めたキーの、まつげの目頭の端が、開いた目より鼻の側へ出ていたら、その分だけ外へずらす（key_eye_adjust の dx）。
+        # 目を閉じたとき・まばたきの途中・照れで、両目が寄って見えた（akuma: 目頭どうしの間が 18〜28 画素 狭かった）。char.json に、そのキーを書いてあれば、しない
+        def kxmax_(nm_):
+            fp_ = os.path.join(KEY_DIR, "eye_%s.png" % nm_)
+            if not os.path.isfile(fp_):
+                return None
+            a_ = imread_rgba(fp_)[..., 3] > 128
+            xs_ = np.where(a_.sum(0) >= 3)[0]
+            return int(xs_.max()) if len(xs_) else None
+        xo_ = kxmax_("open")
+        radj_ = RAW_CHAR.get("key_eye_adjust") or {}
+        def x3_(nm_, xk_):
+            """シートの列 xk_ を、そのキーを置いたときの 3 倍の絵の x にする（key_eye_adjust の sx・dx も入れる）"""
+            ad_ = (CHAR.get("key_eye_adjust") or {}).get(nm_) or {}
+            return cxL_ + (kb_[0] + (xk_ + 0.5) * kw_ / float(KEY_EYE["canvas"][0]) - cxL_) * KSX_ * float(ad_.get("sx", 1.0)) + float(ad_.get("dx", 0.0))
+        for nm_ in KEY_EYE["keys"]:
+            # char.json に、そのキーの dx を書いてあれば、しない。sx・sy だけ書いたキー（閉じた目を手で縮めた）は、縮めたあとの目頭で dx を決める
+            if nm_ == "open" or "dx" in (radj_.get(nm_) or {}) or xo_ is None:
+                continue
+            xk_ = kxmax_(nm_)
+            if xk_ is None:
+                continue
+            ov_ = x3_(nm_, xk_) - x3_("open", xo_)
+            if ov_ >= 8:
+                adj_all_ = CHAR.get("key_eye_adjust") or {}
+                adj_all_[nm_] = dict(adj_all_.get(nm_) or {}, dx=-int(round(ov_)))
+                CHAR["key_eye_adjust"] = adj_all_
+                AUTO_LOG.setdefault("key_eye_adjust", {})[nm_] = {"dx": -int(round(ov_))}
+                print("auto_calib: key_eye_adjust.%s.dx = %d（目頭の端が、開いた目より %.0f 画素 鼻の側）" % (nm_, -int(round(ov_)), ov_))
     for nm_ in list(KEY_EYE["keys"]) + ["crease", "under", "corner"]:
         fp_ = os.path.join(KEY_DIR, "eye_%s.png" % nm_)
         if not os.path.isfile(fp_):
@@ -66,8 +105,19 @@ if KEY_DIR and os.path.isfile(os.path.join(KEY_DIR, "eye.json")) and os.path.isf
             KEY_CLEAN_CHK_[nm_] = (v0_, v_)
             print("key_eye_clean: %s から %d 画素を消した" % (nm_, int(((v0_[..., 3] > 20) & (v_[..., 3] <= 20)).sum())))
         pm_ = _premult(v_[..., :3].astype(np.float32), v_[..., 3].astype(np.float32) / 255)
-        KEY_EYE_IMG[nm_] = {"L": _place(pm_, kwS_, khS_, kxL_, kyL_ + KDY_),
-                            "R": _place(pm_[:, ::-1], kwS_, khS_, kxR_, kyL_ + dyR_ + KDY_)}
+        adj_ = key_eye_adj_(nm_)
+        if adj_ is None:
+            KEY_EYE_IMG[nm_] = {"L": _place(pm_, kwS_, khS_, kxL_, kyL_ + KDY_),
+                                "R": _place(pm_[:, ::-1], kwS_, khS_, kxR_, kyL_ + dyR_ + KDY_)}
+        else:
+            asx_, asy_, adx_, ady_ = adj_
+            ksx_, ksy_ = KSX_ * asx_, KSY_ * asy_
+            kwA_, khA_ = int(round(kw_ * ksx_)), int(round(kh_ * ksy_))
+            kxLA_ = int(round(cxL_ - (cxL_ - kb_[0]) * ksx_ + adx_)); kxRA_ = int(round(cxR_ - (cxR_ - x0R_) * ksx_ - adx_))
+            kyLA_ = int(round(cyL_ - (cyL_ - kb_[1]) * ksy_ + ady_))
+            KEY_EYE_IMG[nm_] = {"L": _place(pm_, kwA_, khA_, kxLA_, kyLA_ + KDY_),
+                                "R": _place(pm_[:, ::-1], kwA_, khA_, kxRA_, kyLA_ + dyR_ + KDY_)}
+            print("key_eye_adjust: %s を 横 %.3f・縦 %.3f 倍、dx %+.0f・dy %+.0f" % (nm_, asx_, asy_, adx_, ady_))
     print("key eye: box %s, keys %s, R at x %d dy %+d" % (kb_, " ".join(KEY_EYE["keys"]), x0R_, dyR_))
     if KEY_CLEAN_CHK_ and os.environ.get("EXTRAS_DIR"):
         # 確認の絵: 左が消す前、右が消したあと（背景は緑）
@@ -135,6 +185,23 @@ def mouth_no_teeth_(v_):
 if KEY_DIR and os.path.isfile(os.path.join(KEY_DIR, "mouth.json")):
     KEY_MOUTH = json.load(open(os.path.join(KEY_DIR, "mouth.json")))
     mb2_ = KEY_MOUTH["box"]
+    if auto_on_("mouth") and "key_mouth_scale" not in RAW_CHAR and "closed" in KEY_MOUTH["keys"]:
+        # auto_calib の mouth: 閉じた口の幅を、基準画像の口の幅（face/manifest.json の mouth.width。髪なしの絵から測った物）に合わせる倍率を、
+        # 全部の口のキーに掛ける（縦は 1.05 倍。描かせたシートの口は、基準より 1.2〜1.3 倍 大きく描かれることが多い。usagi・akuma）
+        try:
+            mw_ = float(json.load(open(os.path.join(pdir, "manifest.json"), encoding="utf-8"))["notes"]["mouth"]["width"])
+        except Exception:
+            mw_ = 0.0
+        kc_ = KEY_MOUTH["keys"]["closed"]
+        kw3_ = (kc_["xb"] - kc_["xa"] + 1) * (mb2_[2] - mb2_[0]) / float(KEY_MOUTH["canvas"][0])
+        if mw_ > 0 and kw3_ > 0:
+            r_ = mw_ / kw3_
+            print("auto_calib: 閉じた口の幅 %.0f、基準画像の口 %.0f（3 倍の絵。%.2f 倍）" % (kw3_, mw_, r_))
+            if abs(r_ - 1) > 0.07:
+                sc_ = [round(max(0.72, min(1.25, r_)), 2), round(max(0.75, min(1.25, r_ * 1.05)), 2)]
+                CHAR["key_mouth_scale"] = {nm_: list(sc_) for nm_ in KEY_MOUTH["keys"]}
+                AUTO_LOG["key_mouth_scale"] = sc_
+                print("auto_calib: key_mouth_scale = %s（全部の口のキー）" % sc_)
     # char.json の key_mouth_scale: {"キーの名前": 横の倍率 か [横, 縦]}（書かなければ 1 = 前と同じ）。そのキーの絵と線を、口のまん中を軸に、横へ縮める・広げる。
     # 描かせたシートの「閉じた口」（closed）が、基準画像の口より幅広く描かれたときに使う（fidscale.py の口の拡大で、幅を比べて決める）。
     # 数 1 つなら、高さは変えない（口の位置を動かさない）。[横, 縦] の縦は、そのキーの上唇の高さ（U の平均）を軸に縮める（上唇の位置は動かない。

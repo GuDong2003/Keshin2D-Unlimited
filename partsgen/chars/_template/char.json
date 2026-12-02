@@ -1,6 +1,11 @@
 {
  "_comment": "新しいキャラの出発点。chars/<キャラ名>/ へ写して使う。道具（eye.py・build.py・build2.py）は環境変数 CHARCFG でこのファイルを読む（pipeline.py が渡す）。\"format\": 2 = Unlimited の書き方（書かない項目は初期値。partsgen/tools/charfmt.py）",
  "_todo": [
+  "auto_calib: true（消さない）: 書き出しのとき、目の高さ key_eye_dy・目の開き key_eye_rest・閉じた目と細めた目の目頭 key_eye_adjust の dx・口の大きさ key_mouth_scale・二重の線 keyEyeCreaseFollow を、基準画像に合わせて決める（_check/auto_calib.json）。自分で書いた値が勝つ。閉じた目の大きさ（sx・sy）は手で。瞳を基準画像と同じだけまぶたに隠すなら iris_fit_lid に \"mode\": \"match_base\"",
+  "段階 6: PY model のたびに PY calib <キャラ名>（基準画像とモデルの数字の照らし合わせ。_check/calib.txt）。FIX を 0 に、WARN を 1 つずつ見て決める",
+  "段階 6（目）: model_out.log の「目の高さ」を見て、ずれていれば key_eye_dy。key_eye_rest は、シートの開いた目が見開いているとき（開きの比 1.08 倍より上）だけ書く。key_eye_slope は、キーと片側を指定する（{\"glare\": {\"outer\": 3.5}}。数 1 つは、開いた目の目頭まで削って、視線で瞳が切れる）。瞳は iris_fit_lid（初期値）で上下のまぶたにくっつく（iris_scale・iris_dy を書くと、しない）。keyshape.py eye の標準の末尾に --no-edge-erode",
+  "段階 5c・6（目と、おでこ）: 閉じた目が、開いた目より近く・大きく見えたら key_eye_adjust（{\"closed\": {\"sx\": 0.9, \"sy\": 0.86, \"dx\": -14}}。dx は鼻の側が +）。目を開けると二重の線が消えるなら keyEyeCreaseFollow（0.85〜0.9。書かなければ 0.4）。keyshape.py eye が出す「目頭の端」「二重の線の、開いた目での余裕」の数字で決める。おでこが髪の色に見えたら hair/layers/_layers_base_clip.png（hair_base_clip_gaps は初期値で入る。margin を増やす・null で切る）。WORKFLOW.md の段階 6 の「顔まわりの必ず見る所」",
+  "表情（Unlimited の標準。usagi で決めた）: 12 個の表情（expr・exprHide）・おまかせの代わりの表情（exprAlt）・斜線の無い赤面（blush_lines: false）・目のキーのごみ消し（key_eye_clean）・白目のふちをなじませる処理（sclera_soft_default）・片目の見本の大きさ（eyec_ref_scale 1.4）は、format2_defaults.json の初期値で入る。書かなくてよい。ほかの表情（笑顔・ウインク・ジト目など）を出すキャラは exprHide を書く（全部出すなら []）。キバ・八重歯のあるキャラは key_mouth_no_teeth: false と mouthKeySharp: 8 を書き、62・64 の指示文に「丸い上唇から、小さなキバを 1 本だけのぞかせる（歯の帯は描かない）」と足す（手本 chars/akuma/prompts/prompt_62.txt。WORKFLOW.md の段階 5c）",
   "Unlimited の書き方（\"format\": 2）: 書かない項目は partsgen/tools/build/format2_defaults.json の値（usagi で決めた、体の上下 bodyY・頭の追いかけ方 headSpring・腰と脚・体のひねり bodyTurn3d・カメラの口 camMouth・下まつげ keyEyeUnderFade・髪の回り込み hairWrap・瞳の動き eyeTune・口のキーの歯消し key_mouth_no_teeth と明るさ key_mouth_lighten・瞳の光 iris_hl_split・alpha_full）になる。変えたい所だけ書く（中が {…} の項目は、書いた中の項目だけ入れ替わる）。使わない項目は null、歯を見せる絵柄なら key_mouth_no_teeth: false。WORKFLOW.md の「Unlimited の書き方」",
   "段階 6・6b（レイヤーの後処理）: 腕・脚を関節で分ける・胴を腕の下へ延ばす・スカートからペチコートを分ける・肌の色をそろえる・白目のふちをなじませる、などは、layer_ops に、行う順に 1 本で書く（[{\"op\": \"joint_split\", …}, …, {\"op\": \"hair\"}, {\"op\": \"layer_cut_top\", …}]）。種類ごとの書き方と確認の絵は WORKFLOW.md の「レイヤーの後処理を、行う順に並べる」と「全身」",
   "段階 6b（揺れ物）: extras.physics には、名前つきの初期値 \"preset\"（skirt_outer・skirt_petticoat・arm_upper・arm_fore・ribbon・charm・lop_ear。partsgen/tools/build/physics_presets.json）を書き、キャラで違う所（layers・pivot・at・parent・label など）だけ足す",
@@ -14,7 +19,7 @@
   "段階 4: iris_hue・eyeL・eyeR・build・ear_ymax・tone_rg_min ほか色の条件（probe.py で測って、WORKFLOW.md の「キャラごとに置き直す値」の 2 つの表で決める）。肌の影（首・耳）の B が 130 以下なら tone_bmin（例 95）。白目がクリーム色なら skin_rg_min を上げ、eye_open_simple を {\"white_smax\": 0.19} のように書く。瞳が橙〜琥珀色で肌の彩度が高いときは、iris_hue に肌の色相（20〜25）を入れない",
   "段階 4（血色の薄い白い肌・灰色の瞳のキャラ）: 肌の R が 238 に届かなければ skin_rmin（例 215。skin_rg_min も肌の R−G の少し下に）、首の影・耳の中の R が 200 に届かなければ tone_rmin（例 165）、下まぶたの線が彩度の低いピンクがかった灰色なら eye_line_smin（例 0.15）。瞳が灰色・白・黒（彩度が 0.2 に届かない）なら、瞳の円を grid.py の 5 倍の拡大図から読んで iris_circle {\"L\": [cx, cy, r], \"R\": [cx, cy, r]}（目の箱と同じ座標。R は左右を返した座標。見えている左右のふちと下のふちに合う円）",
   "段階 2・6（帽子 12・髪飾り 13 が、基準画像からずれて描かれたとき）: hat_shift・ornament_shift [dx, dy]（3 倍の絵の画素。その飾りだけにある色の面の重心を、基準画像と比べて測る。形と大きさが合っているときだけ）",
-  "段階 5（26 を描かせる前）: 目尻のはねが長く、片目のまわりの見本（_eyec_ref.png）に、もう片方の目が写るときは eyec_ref_shift [dx, dy]（例 [-73, 10]）・eyec_ref_scale（既定 1.25）",
+  "段階 5（26 を描かせる前）: 目尻のはねが長く、片目のまわりの見本（_eyec_ref.png）に、もう片方の目が写るときは eyec_ref_shift [dx, dy]（例 [-73, 10]）・eyec_ref_scale（初期値 1.4）",
   "段階 5c: extras.jobs の 61〜68 の ref.box（目 = _eyec_ref.json の box と同じ値。口 = 鼻の下〜あご先を横 3:縦 2 で囲む範囲。入っているのは kurage02 の値）。指示文は、共通の物（partsgen/tools/codex の key_eye1・key_eye2・sheet_mouth・key_mouth2）が自動で使われる（写さなくてよい。キャラ特有の事情を書き足すときだけ prompts/prompt_61〜68.txt へ写す）",
   "段階 5b: hair の center_x・head_r・bangs_tip_y、front の box・whorl、front と back の kind・parts（top_cut は帽子の無いキャラで 0.45〜0.55）。デザインが、細い毛筋を 1 本ずつ囲んだ絵のときは、parts を手で書かず、hair.<部分>.seeds（房の中を通る種の線）を書いて partsgen/tools/hairseeds.py で作り、parts_full: true を足す。描かせる絵の枚数（HD parts が出す組の数）が多いときは parts_gap を 0.05 まで下げる",
   "段階 6: view（正面の絵を見て、いちばん上の物まで画面に入るように）",
@@ -46,6 +51,7 @@
   "段階 5b（房を組むとき）: 細い房・小さい房だけが縮む・伸びるなら hair.<部分> に \"lock_scale\": false。黒と白のように 2 色の髪は hair.tone_ref・tone_mask を書かない。描かせた絵から、使う房だけを選ぶのは partsgen/tools/hairpick.py。頭のふちを覆う房が無い側に、下地のにじみが見えたら front.top_cut を下げる（例 0.8）"
  ],
  "format": 2,
+ "auto_calib": true,
  "iris_hue": [
   150,
   275
@@ -225,14 +231,14 @@
   "zoom": 0.85
  },
  "tune": {
-  "yawMax": 30,
+  "yawMax": 20,
   "upMax": 16,
   "downMax": 28,
   "rollMax": 25,
   "depth": 0.85,
   "sway": 1.8,
   "solid": 1,
-  "turn": 0.5,
+  "turn": 1.0,
   "strand": 1,
   "fluff": 1,
   "exprLive": 1,

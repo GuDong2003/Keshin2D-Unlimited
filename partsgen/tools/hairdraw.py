@@ -25,7 +25,7 @@
 保存する名前を {OUT}.png と書いておく（key は、同じ指示文で 2 案を描かせるので、名前を固定で書くと 2 枚目が保存されない）。
 作業フォルダは <キャラの作業フォルダ>/hair（src: 描かせた絵、grp: 目印、locks: 出来上がり）。作業フォルダの置き場所は kenv.py（環境変数 KESHIN2D_WORK で変えられる）。
 """
-import sys, os, json, glob, shutil, subprocess, threading, time
+import sys, os, json, glob, shutil, subprocess, threading, time, copy
 import numpy as np, cv2
 from PIL import Image, ImageDraw, ImageFont
 
@@ -369,9 +369,9 @@ def gaps(c, part, amin=250, gmax=2):
 # ---------------------------------------------------------------- layers（重ねる層の方式。hair.<部分>.layers）
 ROLE_LAYER = {
     ('front', 'base'): '### このパーツの役目: 頭頂の土台（揺れない）\n頭の上をおおう、髪の面の土台です。この上に、前髪・横の房が重なります。ピンクの範囲いっぱいを、つながった 1 枚の髪の面として描きます。'
-                       'うさぎの耳と髪留めは描かず、その下に隠れていた髪を、まわりと同じ絵柄で補って描きます。ピンクの範囲の下の端（前髪の裏に隠れる所）には、輪郭線を引かず、透明へやわらかく消します。輪郭線を描くのは、頭の外側（上・左右）だけです。',
+                       '角・ケモ耳・帽子・髪飾りなどの小物は描かず、その下に隠れていた髪を、まわりと同じ絵柄で補って描きます。下の端は、前髪の毛先どうしのすき間（おでこが見える高さ）より上で終わらせ、前髪の根元の裏だけで、輪郭線を引かず、透明へやわらかく消します（おでこまで伸ばしません）。輪郭線を描くのは、頭の外側（上・左右）だけです。',
     ('back', 'base'): '### このパーツの役目: 後頭部と背中の土台（揺れない）\n頭の後ろと、首・肩の後ろをおおう、後ろ髪の土台です。この上に、後ろの房が重なります（大きく揺れても、背景の穴が開かないための土台）。'
-                      'ピンクの範囲いっぱいを、つながった 1 枚の髪の面として描きます。顔・首・服・うさぎの耳・髪留めの裏に隠れていた所も、髪で補って描きます。下の端は、肩の裏で、ゆるい波の形で自然に終わらせます。',
+                      'ピンクの範囲いっぱいを、つながった 1 枚の髪の面として描きます。顔・首・服・角・ケモ耳・帽子・髪飾りなどの小物の裏に隠れていた所も、髪で補って描きます。下の端は、肩の裏で、ゆるい波の形で自然に終わらせます。',
     ('front', 'clump'): '### このパーツの役目: 揺れる房 1 つ（顔より手前）\n根元を支点に、1 つの房として揺れます。房の全体を、ちぎれず、つながった 1 つの形で描きます。',
     ('back', 'clump'): '### このパーツの役目: 揺れる房 1 つ（顔と体より奥）\n根元を支点に、1 つの房として揺れます。房の全体を、ちぎれず、つながった 1 つの形で描きます。',
 }
@@ -390,6 +390,18 @@ def layer_guides(c, part):
     if not os.path.isfile(p):
         sys.exit('基準画像（3 倍）がありません: ' + p)
     base = Image.open(p).convert('RGBA')
+    if c.hair.get('layer_ref') == 'key':
+        # hair.layer_ref: "key"（書かなければ、基準画像 = 前と同じ）: 層の見本を、選んだキービジュアル（hair/src/key.png）から切り出す。
+        # キービジュアルは、後ろ髪の範囲（hair.back.box）で描いてあるので、3 倍の絵の座標へ置き直してから切り出す。
+        # 選んでもらった髪の描き方（房のまとまり・色）を、層の絵に写させる（akuma）。置くときの位置合わせ（HD locks）は、基準画像のまま
+        if not os.path.isfile(c.src('key')):
+            sys.exit('hair.layer_ref が "key" ですが、キービジュアルがありません: ' + c.src('key'))
+        kb = c.hair['back']['box']
+        k = Image.open(c.src('key')).convert('RGBA').resize((int(kb[2] - kb[0]), int(kb[3] - kb[1])), Image.LANCZOS)
+        kbase = Image.new('RGBA', base.size, tuple(c.ref_bg) + (255,))
+        kbase.alpha_composite(k, (int(kb[0]), int(kb[1]))) if kb[0] >= 0 and kb[1] >= 0 else kbase.paste(k, (int(kb[0]), int(kb[1])))
+        base = kbase
+        print('層の見本: キービジュアル（hair/src/key.png）から切り出す')
     tiles = []; f = hl.font(24); res = {}
     for e in L:
         if e.get('mirror'):
@@ -429,6 +441,12 @@ def layer_locks(c):
     cfg = {'out': 'layers', 'center_x': h['center_x'], 'head_r': h['head_r'], 'bangs_tip_y': h['bangs_tip_y'], 'ref_bg': list(c.ref_bg),
            'base': os.path.join(c.work, '00_base_3x.png'), 'src': os.path.join(c.hd, 'src'),
            'parts': {part: h[part]['layers'] for part in ('front', 'back') if part in h and h[part].get('layers')}}
+    # 前の土台の、おでこへのぞく所を抜く（char.json の hair_base_clip_gaps。"format": 2 の初期値 {"margin": 24, "feather": 12}。null で、しない）
+    sys.path.insert(0, HERE)
+    from charfmt import with_defaults
+    bcg = with_defaults(copy.deepcopy(c.conf)).get('hair_base_clip_gaps')
+    if isinstance(bcg, dict):
+        cfg['base_clip_gaps'] = bcg
     p = os.path.join(c.hd, 'hairlayers.json')
     json.dump(cfg, open(p, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
     sys.exit(subprocess.run([sys.executable, '-I', os.path.join(HERE, 'hairlayers.py'), p]).returncode)

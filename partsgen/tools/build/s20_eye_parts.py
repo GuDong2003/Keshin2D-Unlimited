@@ -97,6 +97,148 @@ if CLEAN_EYES:
             L[nm_ + s_] = _place(pm_, nw_, nh_, int(round(tcx - gcx * sc_)), int(round(ty1 - gy1 * sc_)))
         L["24_eyelid_crease_" + s_] = (np.zeros((Hh, Ww, 3), np.float32), np.zeros((Hh, Ww), np.float32))   # 二重の線は上まつげに含める
         print("eye frame %s scale %.3f" % (s_, sc_))
+# ---------- 自動の合わせ（char.json の auto_calib。書かなければ、しない = 前と同じ）
+# 基準画像の目（目の枠の絵 31・瞳の記録）と、描かせたシート（目・口）を測って、手で書いていた値を決める。
+# char.json に、その項目を自分で書いてあれば、書いた値を使う（自動で上書きしない）。auto_calib: true で全部、{"eye_dy": false, ...} で、その項目だけ切る。
+# 項目: eye_dy（目の高さ key_eye_dy）・eye_rest（ふだんの目の開き key_eye_rest）・closed（閉じた目・細めた目の目頭 key_eye_adjust の dx）・
+#       mouth（口のキーの大きさ key_mouth_scale）・crease（二重の線の動く割合 keyEyeCreaseFollow）。決めた値は model_out.log と _check/auto_calib.json
+try:
+    RAW_CHAR = json.load(open(os.environ["CHARCFG"], encoding="utf-8"))
+except Exception:
+    RAW_CHAR = {}
+AUTO_LOG = {}
+
+
+def auto_on_(item_):
+    a_ = CHAR.get("auto_calib")
+    if not a_:
+        return False
+    return a_.get(item_, True) is not False if isinstance(a_, dict) else True
+
+
+def key_eye_open3_():
+    """目のシートの開いた目の線を、3 倍の絵の座標にする関数と、画面左の目の瞳の中心。キーが無ければ None（s21_keyshape.py と同じ置き方）"""
+    kd_ = os.environ.get("KEY_DIR", "")
+    jp_ = os.path.join(kd_, "eye.json")
+    mp_ = os.path.join(pdir, "manifest.json")
+    if not kd_ or not os.path.isfile(jp_) or not os.path.isfile(mp_):
+        return None
+    ke_ = json.load(open(jp_))
+    if "open" not in ke_.get("keys", {}):
+        return None
+    e_ = json.load(open(mp_, encoding="utf-8"))["notes"]["eye_L"]
+    cxL_, cyL_ = e_["box"][0] + e_["iris_circle_in_box"][0], e_["box"][1] + e_["iris_circle_in_box"][1]
+    kb_ = ke_["box"]; kcw_, kch_ = ke_["canvas"]
+    sxk_, syk_ = (kb_[2] - kb_[0]) / float(kcw_), (kb_[3] - kb_[1]) / float(kch_)
+    ksc_ = CHAR.get("key_eye_scale", 1.0)
+    ksx_, ksy_ = (float(ksc_[0]), float(ksc_[1])) if isinstance(ksc_, list) else (float(ksc_), float(ksc_))
+    adj_ = (CHAR.get("key_eye_adjust") or {}).get("open") or {}
+    ksx_, ksy_ = ksx_ * float(adj_.get("sx", 1.0)), ksy_ * float(adj_.get("sy", 1.0))
+    adx_, ady_ = float(adj_.get("dx", 0.0)), float(adj_.get("dy", 0.0))
+    ko_ = ke_["keys"]["open"]
+    xs_ = np.arange(ko_["xa"], ko_["xb"] + 1, dtype=np.float32)
+    def at_(name_, x3_):
+        """3 倍の絵の列 x3_ での、線 name_（"T"・"B"・"L"）の高さ（3 倍の絵。key_eye_dy は入れない）"""
+        kx_ = ((np.asarray(x3_, np.float32) - adx_ - cxL_) / ksx_ + cxL_ - kb_[0]) / sxk_ - 0.5
+        v_ = np.interp(kx_, xs_, np.asarray(ko_[name_], np.float32))
+        return cyL_ + (kb_[1] + v_ * syk_ - cyL_) * ksy_ + ady_
+    return at_, cxL_, cyL_
+
+
+def auto_eye_calib_():
+    """auto_calib の eye_dy・eye_rest: シートの開いた目と、目の枠の絵（31）の白目を、まん中の 5 割の列で比べる（PY calib と同じ測り方）"""
+    if not CHAR.get("auto_calib") or not CLEAN_EYES or "20_eye_white_L" not in L:
+        return
+    r_ = key_eye_open3_()
+    if r_ is None:
+        return
+    at_, cxL_, cyL_ = r_
+    wa_ = L["20_eye_white_L"][1] > 0.5
+    cols_ = np.where(wa_.any(0))[0]
+    q_ = len(cols_) // 4
+    cols_ = cols_[q_:len(cols_) - q_]
+    wU_ = np.array([np.where(wa_[:, c])[0].min() for c in cols_], np.float32)
+    wL_ = np.array([np.where(wa_[:, c])[0].max() + 1 for c in cols_], np.float32)
+    kB_, kL_ = at_("B", cols_), at_("L", cols_)
+    kdy0_ = float(CHAR.get("key_eye_dy", 0))
+    dB_ = float(np.mean(kL_ + kdy0_ - wL_))
+    oh_, fh_ = float(np.mean(kL_ - kB_)), float(np.mean(wL_ - wU_))
+    print("auto_calib: 目のシートの開いた目 − 目の枠の絵（3 倍の絵）: 下まぶた %+.1f、開き %.1f / %.1f（%.2f 倍）" % (dB_, oh_, fh_, oh_ / max(fh_, 1)))
+    if auto_on_("eye_dy") and "key_eye_dy" not in RAW_CHAR and abs(dB_) >= 3:
+        v_ = int(round(max(-35.0, min(35.0, kdy0_ - dB_))))
+        CHAR["key_eye_dy"] = v_; AUTO_LOG["key_eye_dy"] = v_
+        print("auto_calib: key_eye_dy = %d（下まぶたを、目の枠の絵の高さに合わせる）" % v_)
+    if auto_on_("eye_rest") and "key_eye_rest" not in RAW_CHAR and oh_ / max(fh_, 1) > 1.07:
+        v_ = round(max(0.8, min(0.96, fh_ / oh_)), 2)
+        CHAR["key_eye_rest"] = v_; AUTO_LOG["key_eye_rest"] = v_
+        print("auto_calib: key_eye_rest = %.2f（シートの開いた目が、%.2f 倍 見開いている）" % (v_, oh_ / fh_))
+
+
+auto_eye_calib_()
+
+
+def iris_fit_lid_(circ_, nw0_, nh0_):
+    """瞳を、目のシートの開いた目の、上まぶた（帯の下のふち B）と下まぶた（L）に、くっつける大きさと高さ（3 倍の絵の画素）。
+    char.json の iris_fit_lid（"format": 2 の初期値 {"top_overlap": 4, "bot_overlap": 4, "max_aspect": 1.18, "min_scale": 1.0}。null で、しない）。
+    瞳の大きさと高さは、目の枠の絵（31）から決めていたので、実際に描く目のシートのまぶたとずれ、瞳の下に白目のすき間が出た（akuma: 6〜9 画素）。
+    瞳を置く前に決めるので、表情の瞳（ハート・キラキラ…）と瞳の光も、同じ大きさ・高さになる。
+    char.json に iris_scale か iris_dy を自分で書いたキャラ（usagi）は、iris_fit_lid も書かない限り、しない（前と同じ）。返す: None か {"nw", "nh", "cy": {"L", "R"}}"""
+    opt_ = CHAR.get("iris_fit_lid")
+    if not opt_:
+        return None
+    try:
+        raw_ = json.load(open(os.environ["CHARCFG"], encoding="utf-8"))
+    except Exception:
+        raw_ = {}
+    if ("iris_scale" in raw_ or "iris_dy" in raw_) and "iris_fit_lid" not in raw_:
+        print("iris_fit_lid: しない（char.json に iris_scale・iris_dy が書いてある）")
+        return None
+    opt_ = opt_ if isinstance(opt_, dict) else {}
+    kd_ = os.environ.get("KEY_DIR", "")
+    jp_ = os.path.join(kd_, "eye.json")
+    if not kd_ or not os.path.isfile(jp_):
+        return None
+    ke_ = json.load(open(jp_))
+    if "open" not in ke_.get("keys", {}):
+        return None
+    kb_ = ke_["box"]; kcw_, kch_ = ke_["canvas"]
+    sxk_, syk_ = (kb_[2] - kb_[0]) / float(kcw_), (kb_[3] - kb_[1]) / float(kch_)
+    ksc_ = CHAR.get("key_eye_scale", 1.0)
+    ksx_, ksy_ = (float(ksc_[0]), float(ksc_[1])) if isinstance(ksc_, list) else (float(ksc_), float(ksc_))
+    adj_ = (CHAR.get("key_eye_adjust") or {}).get("open") or {}
+    ksx_, ksy_ = ksx_ * float(adj_.get("sx", 1.0)), ksy_ * float(adj_.get("sy", 1.0))
+    kdy_ = int(round(float(CHAR.get("key_eye_dy", 0)))) + float(adj_.get("dy", 0.0))
+    ko_ = ke_["keys"]["open"]
+    cxL_, cyL_ = circ_["L"][0], circ_["L"][1]
+    # 瞳の中心の列（画面左の目。キーの絵は、瞳の中心を軸に縮めて置く: s21_keyshape.py と同じ）
+    kx_ = ((cxL_ - float(adj_.get("dx", 0.0)) - cxL_) / ksx_ + cxL_ - kb_[0]) / sxk_ - 0.5
+    xs_ = np.arange(ko_["xa"], ko_["xb"] + 1, dtype=np.float32)
+    toy_ = lambda v: cyL_ + (kb_[1] + float(np.interp(kx_, xs_, np.asarray(v, np.float32))) * syk_ - cyL_) * ksy_ + kdy_
+    Bo_, Lo_ = toy_(ko_["B"]), toy_(ko_["L"])
+    rest_ = CHAR.get("key_eye_rest")
+    if rest_ is not None and float(rest_) < 1:
+        Bo_ = Lo_ - float(rest_) * (Lo_ - Bo_)              # ふだんの目の開き（おおよそ。開きを rest 倍に）
+    tov_, bov_ = float(opt_.get("top_overlap", 4)), float(opt_.get("bot_overlap", 4))
+    if opt_.get("mode") == "match_base" and CLEAN_EYES and "22_lash_upper_L" in L and "20_eye_white_L" in L:
+        # mode "match_base": 瞳が、まぶたにどれだけ隠れるかを、基準画像の目（瞳の記録の円と、目の枠の絵の上まつげの下のふち・白目の下のふち）と同じにする
+        #（三白眼・小さい瞳・上が大きく隠れる絵柄。書かなければ "touch_lids" = 上下のまぶたに top_overlap・bot_overlap だけかける）
+        c_ = int(round(cxL_)); rad_ = float(circ_["L"][2])
+        ua_ = np.where(L["22_lash_upper_L"][1][:, c_] > 0.5)[0]; wa_ = np.where(L["20_eye_white_L"][1][:, c_] > 0.5)[0]
+        if len(ua_) and len(wa_):
+            tov_ = max(-30.0, min(60.0, float(ua_.max() + 1) - (cyL_ - rad_)))
+            bov_ = max(-30.0, min(60.0, (cyL_ + rad_) - float(wa_.max() + 1)))
+            print("iris_fit_lid: match_base（基準画像の瞳は、上まぶたに %.1f・下まぶたに %.1f かかる）" % (tov_, bov_))
+    top_ = Bo_ - tov_; bot_ = Lo_ + bov_
+    th_ = bot_ - top_
+    nh_ = int(round(max(nh0_ * float(opt_.get("min_scale", 1.0)), th_)))
+    nw_ = int(round(max(nw0_, nh_ / float(opt_.get("max_aspect", 1.18)))))
+    cy_ = (top_ + bot_) / 2.0
+    out_ = {"nw": nw_, "nh": nh_, "cy": {"L": cy_, "R": cy_ + (circ_["R"][1] - cyL_)}}
+    print("iris_fit_lid: 上まぶた B %.1f・下まぶた L %.1f（3 倍の絵）→ 瞳 %.1f〜%.1f、大きさ %dx%d → %dx%d（縦横 %.2f）"
+          % (Bo_, Lo_, cy_ - nh_ / 2.0, cy_ + nh_ / 2.0, nw0_, nh0_, nw_, nh_, nh_ / float(nw_)))
+    return out_
+
+
 if os.environ.get("IRIS_BASE"):
     v_ = imread_rgba(os.environ["IRIS_BASE"])
     if v_ is None or v_.ndim != 3 or v_.shape[2] != 4:
@@ -123,6 +265,9 @@ if os.environ.get("IRIS_BASE"):
     isx_, isy_ = (float(isc_[0]), float(isc_[1])) if isinstance(isc_, (list, tuple)) else (1.0, 1.0)
     sc_ = 2 * float(np.mean([circ_[s_][2] for s_ in "LR"])) * (1.0 if isinstance(isc_, (list, tuple)) else isc_) / float(v_.shape[1])
     nw_, nh_ = int(round(v_.shape[1] * sc_ * isx_)), int(round(v_.shape[0] * sc_ * isy_))
+    fit_ = iris_fit_lid_(circ_, nw_, nh_)
+    if fit_:
+        nw_, nh_ = fit_["nw"], fit_["nh"]
     for s_ in "LR":
         cyi = circ_[s_][1]
         if CLEAN_EYES:
@@ -132,6 +277,8 @@ if os.environ.get("IRIS_BASE"):
             if len(col_):
                 cyi = (col_.min() + col_.max()) / 2.0 + 3
         cyi += CHAR.get("iris_dy", 0)
+        if fit_:
+            cyi = fit_["cy"][s_]
         circ_[s_] = (circ_[s_][0], cyi, circ_[s_][2])
         # char.json の iris_mirror: 画面右の瞳は、左右を返した絵にする（書かなければ、左右とも同じ向き = 前と同じ）。
         # 瞳孔や光が、瞳のまん中から鼻の側へ寄っている絵柄（左右の瞳が、鏡写し）で使う。同じ向きのままだと、画面右の目だけ、外を見ているように見える。
