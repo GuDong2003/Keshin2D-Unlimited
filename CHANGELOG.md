@@ -10,6 +10,7 @@ All notable changes to this project are recorded here.
 - 全身のモデル・ふわふわの動き・顔の仕上げを、標準（`char.json` の `"format": 2` の初期値）にした。 / Full-body models, soft bouncy motion and face finishing are the standard (`"format": 2` defaults).
 - エンジン（`js/`）と書き出しの道具（`partsgen/tools/build/`）を、役割ごとのファイルに分けた。レイヤーの後処理は `layer_ops`、揺れ物は名前つきの初期値（`"preset"`）。 / The engine and the export tools are split into files by role; layer post-processing is `layer_ops`, physics uses named presets.
 - 同梱のモデルを、うさぎ（`usagi`）とあくま（`akuma`）にした（もとの kurage02・chiwa は入れていない）。 / The bundled models are usagi and akuma (kurage02 and chiwa are not included).
+- 2 体とも使っていない、前の作り方を外した: 清書した閉じ目と途中のコマで動かす目、式で描く口（`mouthVector`）、毛束 1 つ = レイヤー 1 枚の髪、房で作る髪の手順（`hairlocks.py`・`hairclumps.py`・`hairseeds.py`・`hairpick.py`・`haircover.py`）。目と口はキーの形、髪は重ねる層だけになった（キーの形の無いモデルは開けない）。 / Removed the older methods neither bundled model uses (frame/closed-eye images, vector mouth, hair locks, the clump hair workflow); eyes and mouths are key shapes only, hair is layers only.
 - 表情の標準を、ふんわり丸い口・やさしい目・12 個の表情にした。基準画像とモデルを数字で照らし合わせる `pipeline.py calib` と、書き出しのとき基準画像に合わせて値を決める `auto_calib` を足した。 / Softer default expressions (round mouths, gentle eyes, 12 expressions); added `pipeline.py calib` (numeric check against the base picture) and `auto_calib` (values matched to the base picture at export).
 
 ## もとにした版 / Original

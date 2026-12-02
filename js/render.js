@@ -156,8 +156,7 @@ export function setupRender(env) {
       for (let k = 0; k < m.n; k++) { p.deform(r[k * 2], r[k * 2 + 1], o); d[k * 2] = o[0]; d[k * 2 + 1] = o[1]; }
       uploadPos(m);
     }
-    if (keyMouth) { mouth.group.update(); keyMouthStep(dt); keyMouth.update(); }   // キーの形の口（式の口は、作らない）
-    else mouth.update();
+    mouth.group.update(); keyMouthStep(dt); keyMouth.update();   // キーの形の口
 
     // --- マスク（顔=R、右の白目=G、左の白目=B、口の中=A）---
     const aspect = view.width / view.height;
@@ -173,7 +172,6 @@ export function setupRender(env) {
     gl.colorMask(true, false, false, false); drawRaw(pFace.mesh, pFace.tex, 1);
     gl.colorMask(false, true, false, false); drawRaw(pWhiteR.mesh, pWhiteR.tex, pWhiteR.alpha());
     gl.colorMask(false, false, true, false); drawRaw(pWhiteL.mesh, pWhiteL.tex, pWhiteL.alpha());
-    gl.colorMask(false, false, false, true); if (!keyMouth) mouth.drawMask();
     gl.colorMask(true, true, true, true);
     gl.blendEquation(gl.FUNC_ADD);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -182,7 +180,7 @@ export function setupRender(env) {
     // --- 本描画 ---
     gl.clear(gl.COLOR_BUFFER_BIT);
     for (const d of draws) {
-      if (d.mouth) { setBlend(false); if (keyMouth) makeLayer(keyMouth.draw, FACE, NONE); else mouth.draw(); continue; }
+      if (d.mouth) { setBlend(false); makeLayer(keyMouth.draw, FACE, NONE); continue; }
       if (d.keyEye) {   // キーの形の目: 下まつげ・二重の線を重ねてから、まつげ（キーの絵を重みで足した 1 枚）を重ねる
         const ke = eyes[d.keyEye].ke, free = tune.lash > 0 ? NONE : FACE;
         if (d.over) { if (ST.showHair) makeLayer(() => ke.drawLash(0), free, NONE, d.over); continue; }

@@ -337,19 +337,5 @@ def eye_canvas(env_name):
     return out
 
 
-EYE_CLOSED, EYE_SMILE, TEARS_EYE = eye_canvas("EYE_CLOSED"), eye_canvas("EYE_SMILE"), eye_canvas("TEARS_EYE")
-# 差分シートの途中のコマ（まばたきの途中の目）。エンジンが、開いた目と閉じた目の間に、順に見せる。
-# 前の作り方（コマを切り替える目と口）で、今の手順では使わない。コマを切り出す道具は、このリポジトリに入れていない
-EYE_FRAMES = {k_: eye_canvas("EYE_FRAME_C" + k_) for k_ in ("2", "3", "4", "6") if os.environ.get("EYE_FRAME_C" + k_)}   # 6 は、笑って細めた目
-# 差分シートの口のコマ（閉じ・あ・い・う・え・お・小さく開いた口・笑っている口・への字）。見本の範囲（MOUTH_SHEET_REF の box）へ縮めて置く。
-# エンジンが、ベクターの口の代わりに、このコマを切り替えて見せる
-MOUTH_FRAMES = {}
-if os.environ.get("MOUTH_SHEET_REF") and os.path.isfile(os.environ["MOUTH_SHEET_REF"]):
-    mb_ = json.load(open(os.environ["MOUTH_SHEET_REF"]))["box"]
-    for k_ in "123456789":
-        mp_ = os.environ.get("MOUTH_FRAME_C" + k_)
-        if mp_ and os.path.isfile(mp_):
-            v_ = imread_rgba(mp_)
-            pm_ = _premult(v_[..., :3].astype(np.float32), v_[..., 3].astype(np.float32) / 255)
-            MOUTH_FRAMES[k_] = _place(pm_, mb_[2] - mb_[0], mb_[3] - mb_[1], mb_[0], mb_[1])
-    print("mouth sheet -> box %s, frames %s" % (mb_, "".join(sorted(MOUTH_FRAMES))))
+TEARS_EYE = eye_canvas("TEARS_EYE")
+# 清書した閉じ目（32・34）・差分シートの途中のコマ・口のコマ（前の作り方）は、段階 4 で外した。目と口は、キーの形（s21_keyshape.py）

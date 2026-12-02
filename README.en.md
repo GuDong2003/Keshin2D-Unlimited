@@ -186,7 +186,7 @@ Folder layout:
 |---|---|
 | `index.html`, `js/avatar.js` | The viewer and the engine (loading, assembly, main loop) |
 | `js/presets.js`, `js/gl.js`, `js/rig.js`, `js/rig_leg.js` | Parameter tables, WebGL, head and body pose, leg bending |
-| `js/eyes.js`, `js/mouth.js`, `js/sway.js`, `js/hair.js`, `js/physics.js`, `js/pin_eyes.js`, `js/parts.js` | Eyes and brows, vector mouth, hair sway, hair locks and clumps, physics, ornament eyes, per-layer deformers |
+| `js/eyes.js`, `js/mouth.js`, `js/sway.js`, `js/hair.js`, `js/physics.js`, `js/pin_eyes.js`, `js/parts.js` | Eyes and brows, mouth position, hair sway, hair clumps, physics, ornament eyes, per-layer deformers |
 | `js/render.js`, `js/input.js`, `js/ui.js` | Rendering, input (mouse, camera, mic, demo), control panel |
 | `js/keyshape.js` | Drives the eyes and the mouth by deforming drawn key shapes |
 | `js/lipsync.js` | Microphone lip sync (volume and vowels) |

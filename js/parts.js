@@ -1,7 +1,7 @@
 // レイヤーごとの動かし方（目・眉・肌・体の部品、硬い小物の板、髪飾りの目と脚の屈伸の読み込み、classify）。avatar.js から分けた（Unlimited のリファクタリングの段階 1。中身は変えていない）。
-// env: avatar.js の値と関数（CLUMPS・CLUMP_DEF・DEG・EDGE_BAND・EYE_L・EYE_R・FACE・FIT_Z・HAIR_SHELL・HAT_SWAY・HBASES・HFIELD・HX・JS_V・LAYERS・LOCKS・NECK_COMPLETE・NONE・PHYS_BY_LAYER・PIV・R0・SHELL・SKIN・ST・SWAY・TAU・TILT_Y0・USER・bangsGroup・basePart・body・bodyT・brows・byName・clamp・clumpPart・clumpPose・cur・diffW・eyeTune・eyes・hairPart・hairPose・headPose・lerp・lockPart・makeGroup・model・one・physPart・pitchY・pose・q・sstep・surfMap・swayByLayer・tmp）、そのときの値（getter）: F・mouse
+// env: avatar.js の値と関数（CLUMPS・CLUMP_DEF・DEG・EDGE_BAND・EYE_L・EYE_R・FACE・FIT_Z・HAIR_SHELL・HAT_SWAY・HX・JS_V・LAYERS・NECK_COMPLETE・NONE・PHYS_BY_LAYER・PIV・R0・SHELL・SKIN・ST・SWAY・TAU・TILT_Y0・USER・bangsGroup・body・bodyT・brows・byName・clamp・clumpPart・clumpPose・cur・diffW・eyeTune・eyes・hairPart・hairPose・headPose・lerp・makeGroup・model・one・physPart・pitchY・pose・q・sstep・surfMap・swayByLayer・tmp）、そのときの値（getter）: F・mouse
 export async function setupParts(env) {
-  const { CLUMPS, CLUMP_DEF, DEG, EDGE_BAND, EYE_L, EYE_R, FACE, FIT_Z, HAIR_SHELL, HAT_SWAY, HBASES, HFIELD, HX, JS_V, LAYERS, LOCKS, NECK_COMPLETE, NONE, PHYS_BY_LAYER, PIV, R0, SHELL, SKIN, ST, SWAY, TAU, TILT_Y0, USER, bangsGroup, basePart, body, bodyT, brows, byName, clamp, clumpPart, clumpPose, cur, diffW, eyeTune, eyes, hairPart, hairPose, headPose, lerp, lockPart, makeGroup, model, one, physPart, pitchY, pose, q, sstep, surfMap, swayByLayer, tmp } = env;
+  const { CLUMPS, CLUMP_DEF, DEG, EDGE_BAND, EYE_L, EYE_R, FACE, FIT_Z, HAIR_SHELL, HAT_SWAY, HX, JS_V, LAYERS, NECK_COMPLETE, NONE, PHYS_BY_LAYER, PIV, R0, SHELL, SKIN, ST, SWAY, TAU, TILT_Y0, USER, bangsGroup, body, bodyT, brows, byName, clamp, clumpPart, clumpPose, cur, diffW, eyeTune, eyes, hairPart, hairPose, headPose, lerp, makeGroup, model, one, physPart, pitchY, pose, q, sstep, surfMap, swayByLayer, tmp } = env;
   function eyePart(L, key) {
     const e = eyes[key], sel = key === 'R' ? EYE_R : EYE_L, n = L.name;
     const isIris = /瞳ベース|瞳孔|^ハイライト|ハート|しいたけ|ぐるぐる|闇/.test(n);
@@ -36,17 +36,6 @@ export async function setupParts(env) {
         e.group.apply(px + e.gx * 20 * hl, py + e.gy * 13 * hl + (1 - Math.min(e.open, 1)) * 10 + push, out);
       };
       if (n.startsWith('瞳孔')) p.alpha = () => 1 - Math.max(diffW['ハート'] || 0, diffW['しいたけ'] || 0, diffW['ぐるぐる'] || 0);
-    } else if (n.startsWith('目コマ')) {
-      // 差分シートの途中のコマ（白目・瞳ごと描いてある絵）。位置は動かさない。顔の輪郭の内側だけに描く
-      const k = +n.charAt(3) - 1;
-      p.deform = (x, y, out) => e.group.apply(x, y, out);
-      p.alpha = k === 5 ? () => e.nw : () => e.fw[k] || 0;   // 目コマ6 は、笑って細めた目
-    } else if (/^(閉じ目|笑い目)/.test(n)) {
-      p.lashFree = true;
-      // 清書した閉じ目。位置は動かさない（閉じる途中のわずかな間だけ、上から下りてくる）
-      const sm = n.startsWith('笑い目');
-      p.deform = (x, y, out) => e.group.apply(e.lashX(x), y - Math.min(e.open, 0.3) * e.H * 0.5, out);
-      p.alpha = () => e.cb * (e.hasSmile ? (sm ? e.smile : 1 - e.smile) : 1);
     } else {
       if (/^(アイライン線|アイラインハイライト|まつげ|二重)/.test(n)) {
         if (!n.startsWith('二重')) p.lashFree = true;
@@ -62,7 +51,6 @@ export async function setupParts(env) {
         p.alpha = () => 1 - sstep(0.25, 0.5, pose.sinY * side) * sstep(0.3, 0.8, e.close);
       }
       if (n.startsWith('白目')) { const a0 = p.alpha || one; p.alpha = () => a0() * (e.ke ? sstep(0.05, 0.16, e.ke.apert) : sstep(0.01, 0.08, e.open)); }
-      if (e.hasClosed) { const a1 = p.alpha || one; p.alpha = () => a1() * e.ob; }   // 清書した閉じ目（と、途中のコマ）と入れ替わる
     }
     return p;
   }
@@ -208,8 +196,6 @@ export async function setupParts(env) {
       return { cell: 40, deform: (x, y, out) => f.apply(x, y, out) };
     }
     if (CLUMPS && CLUMPS[n]) return clumpPart(L, CLUMPS[n]);
-    if (HFIELD && LOCKS[n]) return lockPart(L, LOCKS[n]);
-    if (HFIELD && HBASES[n]) return basePart(L, HBASES[n]);
     if (path === '結び髪') {
       const grp = n === '下髪' ? 'tail' : n === 'アホ毛' ? 'ahoge' : null;
       return hairPart(L, grp, HAIR_SHELL[n], L.y + (n === 'アホ毛' ? L.h : 0), n === 'アホ毛' ? -L.h : L.h);
@@ -219,7 +205,7 @@ export async function setupParts(env) {
       // 房のモデルでは、房のほかの後ろ髪（後頭部・下地）は、頭に付けたまま
       const rigid = n === '後頭部' || !!CLUMPS || (model.hairRigid || []).includes(n);
       // 毛束のモデルでは、後頭部も、毛束・下地と同じ奥行きにする（振り向いたとき、後頭部だけずれないように）
-      return hairPart(L, rigid ? null : 'back', (CLUMPS && n === '後頭部' ? SHELL.clumpBack : HFIELD && n === '後頭部' ? SHELL.back2 : HAIR_SHELL[n]) || SHELL.back2, 560, L.y + L.h - 560);
+      return hairPart(L, rigid ? null : 'back', (CLUMPS && n === '後頭部' ? SHELL.clumpBack : HAIR_SHELL[n]) || SHELL.back2, 560, L.y + L.h - 560);
     }
     if (n === '首') {
       return { cell: 40, deform: (x0, y, out) => {

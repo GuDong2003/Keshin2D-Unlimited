@@ -65,6 +65,11 @@ const status = (t) => { $('#status').textContent = t; };
 const MODEL_NAME = (q.get('model') || 'usagi').replace(/[^A-Za-z0-9_\-]/g, '');
 const MODEL_DIR = 'models/' + MODEL_NAME;
 const model = await (await fetch(MODEL_DIR + '/model.json')).json();
+// 目と口は、キーの形（keyEye・keyMouth）で動かす。無いモデル（もとの Keshin2D の、清書した閉じ目・式で描く口のモデル）は、段階 4 から開けない
+if (!model.keyEye || !model.keyMouth) {
+  status('このモデルは、目と口のキーの形（keyEye・keyMouth）が無いので、開けません。Keshin2D Unlimited の道具（partsgen/tools/pipeline.py model）で書き出し直してください');
+  throw new Error('model.json に keyEye・keyMouth がありません');
+}
 // モデルごとの調整の初期値（model.json の tune）。あれば既定値を置き換える。「調整を初期値に戻す」もこの値へ戻る
 // モデルごとの「表情・向き」の初期値（model.json の params。口の形・口の幅など）
 if (model.params) for (const p of PARAMS) if (typeof model.params[p.key] === 'number') { p.def = Math.min(p.max, Math.max(p.min, model.params[p.key])); target[p.key] = cur[p.key] = p.def; }
@@ -137,7 +142,7 @@ const { brows, eyes } = (await import('./eyes.js?v=' + JS_V)).setupEyes({
 });
 // ---- 髪の揺れ（ばね振り子） は sway.js
 const { EXPR_TEST, SWAY, SWAY_INST, TAU, YAW_TEST, forcedSway, smoother, stepSway, swayByLayer, swayInst, swaySpread } = (await import('./sway.js?v=' + JS_V)).setupSway({
-  R0, ST, USER, clamp, eyes, lerp, pose, q, tune, get stepLockChildren() { return stepLockChildren; }, get stepPhys() { return stepPhys; },
+  R0, ST, USER, clamp, eyes, lerp, pose, q, tune, get stepPhys() { return stepPhys; },
 });
 // ---- レイヤーごとの動かし方を決める ----------------------------------------
 const NECK_COMPLETE = !!(model.neck && model.neck.complete);
@@ -194,7 +199,7 @@ function hairPart(L, grp, S, root, len, amp = 1) {   // amp: 揺れの大きさ�
   };
 }
 // ---- 毛束（model.json の hairLocks・hairField・hairBases） は hair.js
-const { CLUMPS, CLUMP_DEF, HAIR_SHELL, HAT_SWAY, HBASES, HFIELD, LOCKS, bangsGroup, basePart, clumpPart, clumpPose, lockPart, stepLockChildren } = (await import('./hair.js?v=' + JS_V)).setupHair({
+const { CLUMPS, CLUMP_DEF, HAIR_SHELL, HAT_SWAY, bangsGroup, clumpPart, clumpPose } = (await import('./hair.js?v=' + JS_V)).setupHair({
   HX, PIV, R0, SHELL, ST, SWAY, SWAY_INST, TILT_Y0, body, bodyT, clamp, ex, forcedSway, hairPose, lerp, model, pitchY, pose, q, sstep, step,
   surfMap, swayInst, swaySpread, tmp, tune,
 });
@@ -206,15 +211,14 @@ const { PHYS, PHYS_BY_LAYER, PHYS_SLIDERS, physPart, stepPhys } = (await import(
 });
 // ---- レイヤーごとの動かし方（目・眉・肌・体の部品、硬い小物の板、髪飾りの目と脚の屈伸の読み込み、classify） は parts.js
 const { cheeks, classify, makeFrame, nose, pin, pinFrame, stepPinEyes } = await (await import('./parts.js?v=' + JS_V)).setupParts({
-  CLUMPS, CLUMP_DEF, DEG, EDGE_BAND, EYE_L, EYE_R, FACE, FIT_Z, HAIR_SHELL, HAT_SWAY, HBASES, HFIELD, HX, JS_V, LAYERS, LOCKS, NECK_COMPLETE,
-  NONE, PHYS_BY_LAYER, PIV, R0, SHELL, SKIN, ST, SWAY, TAU, TILT_Y0, USER, bangsGroup, basePart, body, bodyT, brows, byName, clamp, clumpPart,
-  clumpPose, cur, diffW, eyeTune, eyes, hairPart, hairPose, headPose, lerp, lockPart, makeGroup, model, one, physPart, pitchY, pose, q, sstep,
+  CLUMPS, CLUMP_DEF, DEG, EDGE_BAND, EYE_L, EYE_R, FACE, FIT_Z, HAIR_SHELL, HAT_SWAY, HX, JS_V, LAYERS, NECK_COMPLETE,
+  NONE, PHYS_BY_LAYER, PIV, R0, SHELL, SKIN, ST, SWAY, TAU, TILT_Y0, USER, bangsGroup, body, bodyT, brows, byName, clamp, clumpPart,
+  clumpPose, cur, diffW, eyeTune, eyes, hairPart, hairPose, headPose, lerp, makeGroup, model, one, physPart, pitchY, pose, q, sstep,
   surfMap, swayByLayer, tmp, get F() { return F; }, get mouse() { return mouse; },
 });
 // ---- 口 は mouth.js
 const { mouth } = (await import('./mouth.js?v=' + JS_V)).setupMouth({
-  FACE, FIT_Z, MOUTH, MOUTH_LEAD_FIT, MOUTH_ROUND, NONE, R0, WHITE, byName, clamp, drawRaw, gl, lerp, makeGroup, makeTexture, model, q,
-  setMask, sstep, stripMesh, uploadAll, get F() { return F; }, get lipNow() { return lipNow; },
+  FIT_Z, MOUTH_LEAD_FIT, MOUTH_ROUND, R0, makeGroup, model,
 });
 // ---- キーの形で動く目・口（model.json の keyEye・keyMouth。js/keyshape.js）------------
 const KS = (model.keyEye || model.keyMouth) ? (await import('./keyshape.js?v=' + JS_V)).setupKeyShapes({ gl, model, byName, eyes, makeTexture, makeMesh, drawRaw: (m, t, a) => drawRaw(m, t, a), clamp, lerp, sstep }) : null;

@@ -11,7 +11,7 @@
   3. "mirror": {"of": 層の名前, "axis": x} の層は、描かせない。もとの層を、x = axis で左右に返して置く（根元・毛先も返す）
   4. 重ね順は、"z"（小さいほど奥。同じなら書いた順）。"role": "base" の層は、揺れない土台（前: 頭頂の下地、後ろ: 後頭部）
   5. 揺れの軸（"root"・"tip"。3 倍の絵の座標）は、書いてあればそのまま。無ければ、絵の上の端・下の端から出す
-出力: <out>/hair_locks.json（hairlocks.py・hairclumps.py と同じ形。モデルの書き出し（build2.py）は、そのまま読む）、
+出力: <out>/hair_locks.json（前の hairlocks.py・hairclumps.py と同じ形。モデルの書き出し（build2.py）は、そのまま読む）、
       <out>/<id>.png、<out>/_layers_sheet_<部分>.png（層ごとの絵・名前・z・揺れの軸）、<out>/_layers_overlay.png（左: 基準画像、中: 層を重ねた絵、右: 違い）
 
 層の設定（char.json の hair.<部分>.layers の 1 つ）:
@@ -19,7 +19,7 @@
    "z": 重ね順, "box": [x0, y0, x1, y1]（3 倍の絵。描かせる範囲。Codex の絵の縦横比 1:1・2:3・3:2 に合うよう、まわりへ広げて使う）,
    "guide_poly": [[x, y], ...]（描く層の、おおよその範囲）, "root": [x, y], "tip": [x, y], "note": この層だけの描き方の注文, "align": true}
 """
-import sys, os, json, math
+import sys, os, json, math, subprocess
 import numpy as np, cv2
 from PIL import Image, ImageDraw, ImageFont
 
@@ -89,6 +89,21 @@ def font(size):
             except OSError:
                 pass
     return ImageFont.load_default()
+
+
+def upscale2(srcs, tmp):
+    """描かせた層の絵を、Real-ESRGAN で 2 倍に（upscale.py）。もう作ってあれば使う（前の hairlocks.py から移した。中身は同じ）"""
+    os.makedirs(tmp, exist_ok=True)
+    need = []
+    for s in srcs:
+        d = os.path.join(tmp, os.path.splitext(os.path.basename(s))[0] + '_2x.png')
+        if not os.path.isfile(d) or os.path.getmtime(d) < os.path.getmtime(s):
+            need.append(s)
+    if need:
+        r = subprocess.run([sys.executable, '-I', os.path.join(HERE, 'upscale.py')] + need + ['--scale', '2', '--out', tmp, '--force'])
+        if r.returncode:
+            sys.exit('拡大に失敗しました')
+    return {s: os.path.join(tmp, os.path.splitext(os.path.basename(s))[0] + '_2x.png') for s in srcs}
 
 
 def premult_resize(img, size):
@@ -195,7 +210,6 @@ def main():
         if f.endswith('.png') and not f.startswith('_'):
             os.remove(os.path.join(out, f))
     sys.path.insert(0, HERE)
-    from hairlocks import upscale2
     base = Image.open(cfg['base']).convert('RGBA')
     baseA = np.asarray(base).astype(np.float32)
     bg = cfg.get('ref_bg', [157, 184, 160])
@@ -332,7 +346,7 @@ def main():
             ents.append(ent)
         man['clumps_' + part] = ents
         man[part] = [dict(x) for x in ents]
-        # 流れ（エンジンが、土台を、房と同じしなりで動かす。hairlocks.py と同じ決め方）
+        # 流れ（エンジンが、土台を、房と同じしなりで動かす。前の hairlocks.py と同じ決め方）
         allA = [placed[n] for n in names]
         top = min(p[2] + int(np.where((p[0][..., 3] > 128).any(1))[0].min()) for p in allA)
         bot = max(p[2] + int(np.where((p[0][..., 3] > 128).any(1))[0].max()) for p in allA)

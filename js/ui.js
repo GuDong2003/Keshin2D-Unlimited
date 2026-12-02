@@ -168,54 +168,6 @@ export function setupUI(env) {
     b.addEventListener('click', () => { for (const t of env.TUNE) { tune[t.key] = t.def; t.input.value = t.def; t.show(); } saveTune(); });
     $('#tune').appendChild(b);
   }
-  // ---- 口の色と線の太さ（ベクターの口を使うモデルだけ）。値はモデルごとにブラウザへ保存する
-  if (model.mouthVector && !keyMouth) {   // キーの形の口（描いた絵の口）のモデルでは、効かないので出さない
-    const mv = model.mouthVector;
-    const mdef = JSON.parse(JSON.stringify(mv));
-    // 保存の名前に、モデルの初期値の要約を入れる。モデルの初期値が変わったら、前に保存した色は使わない
-    // （前は、ブラウザに残った古い色が、新しい初期値を隠していた）
-    let mh = 0; for (const ch of JSON.stringify(mdef)) mh = (mh * 31 + ch.charCodeAt(0)) >>> 0;
-    const MKEY = MODEL_NAME + '.mouth.v2.' + mh.toString(36);
-    const mouthItems = [
-      { label: '線の色', get: () => mv.line, set: (v) => { mv.line = v; } },
-      { label: '口の中（上）', get: () => mv.inside[0], set: (v) => { mv.inside[0] = v; } },
-      { label: '口の中（下）', get: () => mv.inside[1], set: (v) => { mv.inside[1] = v; } },
-      { label: '舌の色', get: () => mv.tongue, set: (v) => { mv.tongue = v; } },
-      { label: '歯の色', get: () => mv.teeth, set: (v) => { mv.teeth = v; } },
-    ];
-    const applySaved = (o) => {
-      if (!o) return;
-      for (const k of ['line', 'tongue', 'teeth']) if (typeof o[k] === 'string') mv[k] = o[k];
-      if (Array.isArray(o.inside) && o.inside.length === 2) mv.inside = [o.inside[0], o.inside[1]];
-      for (const k of ['lineWidth', 'teethMax']) if (typeof o[k] === 'number') mv[k] = o[k];
-    };
-    try { applySaved(JSON.parse(localStorage.getItem(MKEY) || 'null')); } catch (e) { /* 保存が使えない環境では初期値のまま */ }
-    const saveMouth = () => { try { localStorage.setItem(MKEY, JSON.stringify(mv)); } catch (e) { /* 同上 */ } };
-    const root = uiSection('mouthColor', '口の色と線');
-    const inputs = [];
-    for (const it of mouthItems) {
-      const l = document.createElement('label'); l.className = 'sl';
-      l.innerHTML = `<span>${it.label}</span><input type="color" value="${it.get()}"><span></span>`;
-      const inp = l.children[1], val = l.children[2];
-      const show = () => { val.textContent = inp.value; };
-      inp.addEventListener('input', () => { it.set(inp.value); show(); saveMouth(); });
-      show(); inputs.push(() => { inp.value = it.get(); show(); });
-      root.appendChild(l);
-    }
-    for (const sl of [{ key: 'lineWidth', label: '線の太さ', min: 1, max: 12 }, { key: 'teethMax', label: '歯の見える幅', min: 0, max: 30 }]) {
-      const l = document.createElement('label'); l.className = 'sl';
-      l.innerHTML = `<span>${sl.label}</span><input type="range" min="${sl.min}" max="${sl.max}" step="0.1" value="${mv[sl.key]}"><span></span>`;
-      const inp = l.children[1], val = l.children[2];
-      const show = () => { val.textContent = (+inp.value).toFixed(1); };
-      inp.addEventListener('input', () => { mv[sl.key] = +inp.value; show(); saveMouth(); });
-      show(); inputs.push(() => { inp.value = mv[sl.key]; show(); });
-      root.appendChild(l);
-    }
-    const b = document.createElement('button');
-    b.textContent = '口の色と線を初期値に戻す'; b.style.marginTop = '6px';
-    b.addEventListener('click', () => { applySaved(mdef); for (const f of inputs) f(); saveMouth(); });
-    root.appendChild(b);
-  }
   // ---- 揺れ物（model.json の physics があるモデルだけ）。値はモデルごとにブラウザへ保存する（モデルの初期値が変わったら、前に保存した値は使わない。瞳の動きと同じ）。
   // 前は、初期値が変わっても、ブラウザに残った前の値が優先され、モデルを作り直しても、その人の画面では動きが変わらなかった
   ST.physHash = 0; for (const ch of JSON.stringify(env.PHYS.map((s) => [s.id, s.type, s.def]))) ST.physHash = (ST.physHash * 31 + ch.charCodeAt(0)) >>> 0;
@@ -404,7 +356,6 @@ export function setupUI(env) {
       const pv = (k) => r2(ST.mode === 'manual' ? target[k] : P_OF[k].def);
       const o = { tune: {}, params: { mouthForm: pv('mouthForm'), mouthWidth: pv('mouthWidth') } };
       for (const t of env.TUNE) o.tune[t.key] = r2(tune[t.key]);
-      if (model.mouthVector) o.mouthVector = model.mouthVector;
       if (LAYERS.some((L) => L.path === '頭/帽子') && !env.PHYS_BY_LAYER['帽子']) o.hat = { sway: r2(HAT_SWAY) };
       if (model.physicsOut) o.physics_tune = model.physicsOut();
       if (model.mouthShapesOut) o.mouthShapes = model.mouthShapesOut();
@@ -412,7 +363,7 @@ export function setupUI(env) {
       o.eyeTune = {}; for (const t of env.EYE_TUNE) o.eyeTune[t.key] = r2(eyeTune[t.key]);
       if (!ta) makeTa();
       ta.value = JSON.stringify(o, null, 1); ta.select();
-      const done = (ok) => { msg.textContent = (ok ? 'コピーしました。' : '下の文字を選んでコピーしてください。') + 'char.json の同じ名前の項目（tune・params・mouthVector・hat・physics_tune・mouthShapes・keyMouthShapes・eyeTune）と置き換えて、モデルを書き出し直すと初期値になります。口の形・口の幅は、「手で動かす」で動かしているときは、そのスライダーの今の値、それ以外のときは、今の初期値です。「動きの好み」の % は、使う人の好みなので、入りません。'; };
+      const done = (ok) => { msg.textContent = (ok ? 'コピーしました。' : '下の文字を選んでコピーしてください。') + 'char.json の同じ名前の項目（tune・params・hat・physics_tune・mouthShapes・keyMouthShapes・eyeTune）と置き換えて、モデルを書き出し直すと初期値になります。口の形・口の幅は、「手で動かす」で動かしているときは、そのスライダーの今の値、それ以外のときは、今の初期値です。「動きの好み」の % は、使う人の好みなので、入りません。'; };
       done(false);   // 先に案内を出す（コピーの結果が返ってこない環境がある）
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(ta.value).then(() => done(true), () => done(false));
     });

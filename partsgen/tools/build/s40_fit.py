@@ -289,7 +289,7 @@ spec = [
     ("舌", "頭/顔/口", L["tongue"], True),
     ("下唇線", "頭/顔/口", L["14_mouth_line"], False),
     ("リップ", "頭/顔/口", L.get("17_lip"), False),
-] + [("口コマ" + k_, "頭/顔/口", MOUTH_FRAMES[k_], False) for k_ in sorted(MOUTH_FRAMES)] + [("口キー_" + k_, "頭/顔/口", KEY_MOUTH_IMG[k_], True) for k_ in KEY_MOUTH_IMG]
+] + [("口キー_" + k_, "頭/顔/口", KEY_MOUTH_IMG[k_], True) for k_ in KEY_MOUTH_IMG]
 for tom, mine in (("R", "L"), ("L", "R")):       # エンジンの R = 画面左 = こちらの _L
     p = "頭/顔/瞳" + tom
     spec += [
@@ -304,14 +304,6 @@ for tom, mine in (("R", "L"), ("L", "R")):       # エンジンの R = 画面左
     # crease は、二重の線（半目のコマから取った 1 本。まつげの下に敷く）
     for k_ in [k2_ for k2_ in ("crease", "under", "corner") if k2_ in KEY_EYE_IMG] + [k2_ for k2_ in KEY_EYE_IMG if k2_ not in ("crease", "under", "corner")]:
         spec.append(("目キー_" + k_ + tom, p, KEY_EYE_IMG[k_][mine], k_ not in ("open", "crease", "under", "corner")))
-    # 清書した「閉じた目」「笑って閉じた目」。エンジンが、目が閉じきる直前に、開いた目のパーツと入れ替える（無ければ、今までどおり上まつげを変形する）
-    for k_ in sorted(EYE_FRAMES):
-        if EYE_FRAMES[k_]:
-            spec.append(("目コマ" + k_ + tom, p, EYE_FRAMES[k_][mine], False))
-    if EYE_CLOSED:
-        spec.append(("閉じ目" + tom, p, EYE_CLOSED[mine], False))
-    if EYE_SMILE:
-        spec.append(("笑い目" + tom, p, EYE_SMILE[mine], False))
 spec += [
     ("眉毛R", "頭/顔/眉毛", L["13_brow_L"], False),
     ("眉毛L", "頭/顔/眉毛", L["13_brow_R"], False),

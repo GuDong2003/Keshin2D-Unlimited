@@ -89,5 +89,3 @@ curves = {
 # 調整の初期値（char.json の tune・params で置き換える。無ければ、最初のモデルで動かしながら決めた値）
 TUNE = CHAR.get("tune", {"yawMax": 10, "upMax": 5, "downMax": 5, "rollMax": 18, "depth": 1.0, "sway": 2.5})
 PARAMS_DEF = CHAR.get("params", {"mouthForm": -0.1, "mouthWidth": 0.85})     # 口の形・口の幅の初期値
-# 口の色と線。設定に無いときは、新しい描き方（style 2）と、kurage02 で決めた色で始める
-MOUTH_VEC = CHAR.get("mouthVector", {"style": 2, "line": "#9a3a40", "lineWidth": 3.5, "inside": ["#c94f5e", "#d45c68"], "tongue": "#ff8a92", "tongueLight": "#ff9aa0", "teeth": "#ffffff", "teethMax": 16})

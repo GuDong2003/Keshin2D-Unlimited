@@ -1,5 +1,5 @@
 // 髪の揺れ（ばね振り子）と、瞳のぷるん。avatar.js から分けた（Unlimited のリファクタリングの段階 1。中身は変えていない）。
-// env: avatar.js の値と関数（R0・ST・USER・clamp・eyes・lerp・pose・q・tune）、そのときの値（getter）: stepLockChildren・stepPhys
+// env: avatar.js の値と関数（R0・ST・USER・clamp・eyes・lerp・pose・q・tune）、そのときの値（getter）: stepPhys
 export function setupSway(env) {
   const { R0, ST, USER, clamp, eyes, lerp, pose, q, tune } = env;
   // ---- 髪の揺れ（ばね振り子） -------------------------------------------------
@@ -14,7 +14,6 @@ export function setupSway(env) {
     back: { k: 60, c: 7, gain: 1.0, grav: 0.38, z: -0.8, turn: 1.6, drag: 1.0 },
     tail: { k: 48, c: 5.5, gain: 1.4, grav: 0.5, z: -0.9, turn: 1.6, drag: 1.2 },
     ahoge: { k: 150, c: 5, gain: 1.6, grav: 0.15, z: 0.5, turn: 1.2, drag: 0.6 },
-    ribbon: { k: 130, c: 10, gain: 0.7, grav: 0.2, z: -0.6, turn: 1.2, drag: 0.6 },
   };
   // 房モデル専用のばね（ねらいは「バネのあるコシ・小気味よい揺れ戻り」: 高めの k + 減衰比 ζ ≈ 0.27 で 1.5〜2 回弾んでスッと収まる）
   const CLUMP_SWAY = {
@@ -139,11 +138,9 @@ export function setupSway(env) {
     for (const key in SWAY) { const s = SWAY[key]; one1(s, s, s.k, s.c, s.gain, s.seed); }
     const sv = tune.strand;
     for (const s of SWAY_INST) {
-      const g = s.g, v = s.field ? sv * 0.5 : sv;          // 毛束の「流れ」のばね（左・まん中・右）は、違いを小さくする
-      // 毛束の流れは、止まりやすさを 0.78 倍にして、揺れ戻りを少し残す（ねらい: 顔の横の髪は、約 0.6 秒の周期で 1.5〜2 回揺れて止まる）
-      one1(s, g, g.k * (1 + 0.16 * s.vk * v), g.c * (s.field ? 0.78 : 1) * (1 + 0.16 * s.vc * v), g.gain * (1 + 0.14 * s.vg * v), g.seed + s.ds * sv);
+      const g = s.g, v = sv;
+      one1(s, g, g.k * (1 + 0.16 * s.vk * v), g.c * (1 + 0.16 * s.vc * v), g.gain * (1 + 0.14 * s.vg * v), g.seed + s.ds * sv);
     }
-    env.stepLockChildren(dt);
   }
   return { EXPR_TEST, SWAY, SWAY_INST, TAU, YAW_TEST, forcedSway, smoother, stepSway, swayByLayer, swayInst, swaySpread };
 }

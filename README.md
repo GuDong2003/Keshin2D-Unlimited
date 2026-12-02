@@ -182,7 +182,7 @@ http://127.0.0.1:8770/index.html?model=usagi&ui=0&bg=transparent
 |---|---|
 | `index.html`、`js/avatar.js` | ビューアとエンジン（読み込み・組み立て・メインループ） |
 | `js/presets.js`・`js/gl.js`・`js/rig.js`・`js/rig_leg.js` | パラメータの表、WebGL、頭と体の立体と姿勢、脚の屈伸 |
-| `js/eyes.js`・`js/mouth.js`・`js/sway.js`・`js/hair.js`・`js/physics.js`・`js/pin_eyes.js`・`js/parts.js` | 目と眉、ベクターの口、髪の揺れ、髪の毛束と房、揺れ物、髪飾りの目、レイヤーごとの動かし方 |
+| `js/eyes.js`・`js/mouth.js`・`js/sway.js`・`js/hair.js`・`js/physics.js`・`js/pin_eyes.js`・`js/parts.js` | 目と眉、口の位置、髪の揺れ、髪の房、揺れ物、髪飾りの目、レイヤーごとの動かし方 |
 | `js/render.js`・`js/input.js`・`js/ui.js` | 描画、入力（マウス・カメラ・マイク・デモ）、操作パネル |
 | `js/keyshape.js` | 目と口を、描いた絵（キーの形）の変形で動かす |
 | `js/lipsync.js` | マイクの口パク（音の大きさと母音） |

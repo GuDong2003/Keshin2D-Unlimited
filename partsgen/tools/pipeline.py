@@ -50,27 +50,24 @@ JOBS = {
     "11": ("11_neck_down", {"nohair": "01_base_nohair"}),
     "12": ("12_hat", {"base": "00_base", "nohair": "01_base_nohair"}),
     "13": ("13_ornament", {"base": "00_base", "nohair": "01_base_nohair"}),
-    "20": ("20_tears", {"nohair": "01_base_nohair"}),
     "21": ("21_sweat", {"nohair": "01_base_nohair"}),
     "22": ("22_iris_heart", {"eye": "_eye_ref"}),
     "23": ("23_iris_star", {"eye": "_eye_ref"}),
     "24": ("24_iris_swirl", {"eye": "_eye_ref"}),
     "25": ("25_iris_dark", {"eye": "_eye_ref"}),
     "26": ("26_tears_eye", {"eye": "_eyec_ref"}),
-    "32": ("32_eye_closed", {"eye": "_eyec_ref"}),
-    "34": ("34_eye_smile", {"eye": "_eyec_ref"}),
     "30": ("30_iris_base", {"eye": "_eye_ref"}),
     "31": ("31_eye_frame", {"eye": "_eye_ref"}),
     "33": ("33_brow", {"brow": "_brow_ref"}),
     "35": ("35_ear", {"ear": "_ear_ref"}),
     "36": ("36_head", {"head": "_head_ref"}),
 }
-SQUARE = {"22", "23", "24", "25", "26", "30", "31", "32", "33", "34", "35", "36"}           # 位置合わせをしない絵（拡大もしない）
+SQUARE = {"22", "23", "24", "25", "26", "30", "31", "33", "35", "36"}           # 位置合わせをしない絵（拡大もしない）
 # build2.py へ環境変数で渡す絵
 MODEL_ENV = {"FRONT_ONLY": "03b_front_hair_only", "BANGS_ONLY": "09_bangs_only", "SIDE_ONLY": "10_side_hair_only",
-             "NECKDOWN": "11_neck_down", "HAT": "12_hat", "ORNAMENT": "13_ornament", "TEARS": "20_tears", "SWEAT": "21_sweat"}
+             "NECKDOWN": "11_neck_down", "HAT": "12_hat", "ORNAMENT": "13_ornament", "SWEAT": "21_sweat"}
 MODEL_ENV_RAW = {"HEAD": "36_head", "BROW": "33_brow", "EAR": "35_ear", "IRIS_BASE": "30_iris_base", "EYE_FRAME": "31_eye_frame", "IRIS_HEART": "22_iris_heart", "IRIS_STAR": "23_iris_star", "IRIS_SWIRL": "24_iris_swirl", "IRIS_DARK": "25_iris_dark",
-                 "EYE_CLOSED": "32_eye_closed", "EYE_SMILE": "34_eye_smile", "TEARS_EYE": "26_tears_eye"}
+                 "TEARS_EYE": "26_tears_eye"}
 # キーの形のシート（段階 5c）の、共通の指示文。chars/<キャラ名>/prompts/prompt_<番号>.txt が無ければ、これを使う
 # （61〜64 と、2 つ目の案 65〜68 は、同じ指示文。保存する名前は、指示文の中の {OUT} を置き換えて渡す）
 KEY_PROMPTS = {"61": "key_eye1.txt", "65": "key_eye1.txt", "63": "key_eye2.txt", "67": "key_eye2.txt",
@@ -454,32 +451,12 @@ def model(o):
         if os.path.isfile(p):
             env[k] = p; used.append(stem)
     env["EXTRAS_DIR"] = o.work
-    # 前の作り方（コマを切り替える目と口。今の手順では使わない。コマを切り出す道具は、このリポジトリに入れていない）:
-    # 作業フォルダの sheet/ にコマの絵があり、char.json に "eye_sheet": {"closed": 5, "smile": 9} があるときだけ、閉じた目・笑って閉じた目に使う
-    es = o.conf.get("eye_sheet") or {}
-    for key, envk in (("closed", "EYE_CLOSED"), ("smile", "EYE_SMILE")):
-        cp = os.path.join(o.work, "sheet", "eye_c%s.png" % es.get(key)) if es.get(key) else ""
-        if cp and os.path.isfile(cp):
-            env[envk] = cp; used.append("sheet/eye_c%s" % es[key])
-    for k in (es.get("frames") or []):                                   # まばたきの途中のコマ（"frames": [2, 3, 4]）
-        cp = os.path.join(o.work, "sheet", "eye_c%s.png" % k)
-        if str(k) in ("2", "3", "4", "6") and os.path.isfile(cp):
-            env["EYE_FRAME_C%s" % k] = cp; used.append("sheet/eye_c%s" % k)
-    ms = o.conf.get("mouth_sheet") or {}                                 # 口の差分シート（"mouth_sheet": {"ref": "62"}。見本の範囲は _ref_62.json）
-    mref = os.path.join(o.work, "_ref_%s.json" % ms.get("ref")) if ms.get("ref") else ""
-    if mref and os.path.isfile(mref):
-        env["MOUTH_SHEET_REF"] = mref
-        for k in "123456789":
-            cp = os.path.join(o.work, "sheet", "mouth_c%s.png" % k)
-            if os.path.isfile(cp):
-                env["MOUTH_FRAME_C" + k] = cp
-        used.append("sheet/mouth_c*")
-    kd = os.path.join(o.work, "key")                                     # キーの形（keyshape.py の出力）があれば使う。使わないときは char.json に "key_shapes": false
-    if os.path.isdir(kd) and o.conf.get("key_shapes", True):
-        env["KEY_DIR"] = kd; used.append("key")
-    hl = os.path.join(o.work, "hair", "locks", "hair_locks.json")          # 毛束に分けた髪（hairlocks.py の出力）があれば使う
-    if (o.conf.get("hair") or {}).get("use_layers"):
-        hl = os.path.join(o.work, "hair", "layers", "hair_locks.json")     # 重ねる層の方式の髪（hairlayers.py の出力。char.json の hair.use_layers: true のときだけ）
+    kd = os.path.join(o.work, "key")                                     # キーの形（keyshape.py の出力。段階 5c）。目と口は、これで動かす（無いと書き出さない）
+    if not (os.path.isfile(os.path.join(kd, "eye.json")) and os.path.isfile(os.path.join(kd, "mouth.json"))):
+        sys.exit("キーの形（作業フォルダの key/eye.json と key/mouth.json）がありません。段階 5c（目と口の差分シート → keyshape.py）を先に行います。"
+                 "清書した閉じ目・式で描く口（前の作り方）は、段階 4 で外しました")
+    env["KEY_DIR"] = kd; used.append("key")
+    hl = os.path.join(o.work, "hair", "layers", "hair_locks.json")         # 重ねる層の方式の髪（hairdraw.py locks = hairlayers.py の出力）
     if os.path.isfile(hl) and (o.conf.get("hair_locks", True)):
         env["HAIR_LOCKS"] = hl; used.append("hair_locks")
     outd = os.path.join(o.work, "model_out")

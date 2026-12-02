@@ -83,20 +83,6 @@ if os.environ.get("HAIR_LOCKS") and os.path.isfile(os.environ["HAIR_LOCKS"]):
                                  "tip": [round(ox + S * e_["tip"][0], 1), round(oy + S * e_["tip"][1], 1)]}
         if isinstance(e_.get("wrap"), (int, float)):
             LOCK_META[e_["name"]]["wrap"] = float(e_["wrap"])   # 房ごとの hairWrap（hairlayers.py の層の "wrap"。書かなければ、モデルの hairWrap）
-    # 下地（毛束に分ける前の髪の絵の全体）は、エンジンが、毛束と同じ「流れ」で動かす（hairBases）。流れの根元の高さと長さ（hairField）は、モデルの座標へ直す
-    HAIR_BASES = {}
-    if man_.get("front_base"):
-        HAIR_BASES[man_["front_base"]["name"]] = "front"
-    if man_.get("back_under"):
-        HAIR_BASES[man_["back_under"]["name"]] = "back"
-    HAIR_FIELD = {}
-    if man_.get("field_front"):
-        f_ = man_["field_front"]
-        HAIR_FIELD["front"] = {"top": round(oy + S * f_["top"], 1), "bangsLen": round(S * f_["bangs_len"], 1), "sideLen": round(S * f_["side_len"], 1),
-                               "sideX0": round(S * f_["side_x0"], 1), "sideX1": round(S * f_["side_x1"], 1)}
-    if man_.get("field_back"):
-        f_ = man_["field_back"]
-        HAIR_FIELD["back"] = {"top": round(oy + S * f_["top"], 1), "len": round(S * f_["len"], 1)}
     print("hair %s: front %d back %d" % ("clumps" if CLUMP_ else "locks", len(man_.get("front", [])), len(man_.get("back", []))))
     # 頭頂の肌を、後頭部の髪の絵で塗る（char.json の head_scalp: true。書かなければ前と同じ）。
     # 上下の回転では、手前の物ほど大きく動くので、下を向くと、前の髪の上の端が頭の肌より下へずれて、頭頂の肌が三日月形にのぞく

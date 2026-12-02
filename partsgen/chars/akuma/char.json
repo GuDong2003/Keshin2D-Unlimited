@@ -734,19 +734,6 @@
    }
   ]
  },
- "mouthVector": {
-  "line": "#9a3a40",
-  "lineWidth": 3.5,
-  "inside": [
-   "#c94f5e",
-   "#d45c68"
-  ],
-  "tongue": "#ff8a92",
-  "teeth": "#ffffff",
-  "teethMax": 16,
-  "style": 2,
-  "tongueLight": "#ff9aa0"
- },
  "head_dark_fix": 0.35,
  "feature_grow": 21,
  "lash_solid": 7,
@@ -808,21 +795,10 @@
  },
  "talkDemo": "こんにちは、あくまです。きょうも いちにち、よろしくおねがいします。えへへ、うまく しゃべれてるかな。みてくれて、ありがとー。",
  "hair": {
-  "clumps": {
-   "each": true
-  },
   "center_x": 1536,
   "head_r": 470,
   "bangs_tip_y": 1200,
-  "tone_ref": "00_base",
-  "tone_mask": "03b_front_hair_only",
   "front": {
-   "adjust": {},
-   "top_cut": 0.5,
-   "widen": 0.08,
-   "widen_side": 0.3,
-   "parts": [],
-   "from": "03b_front_hair_only",
    "box": [
     735,
     690,
@@ -833,12 +809,6 @@
     1024,
     1024
    ],
-   "kind": "前の髪（前髪・頭頂・顔の横の髪）",
-   "whorl": [
-    640,
-    75
-   ],
-   "base": true,
    "layers": [
     {
      "name": "頭頂ベース",
@@ -1162,9 +1132,6 @@
    160
   ],
   "back": {
-   "dedupe_contain": 0,
-   "parts": [],
-   "from": "04_back_hair",
    "box": [
     0,
     0,
@@ -1175,9 +1142,6 @@
     1024,
     1536
    ],
-   "kind": "後ろ髪（頭の後ろ側の髪。上の丸いドームが後頭部で、そこから毛束が下りる）",
-   "cap": true,
-   "under": false,
    "layers": [
     {
      "name": "後頭部＋背面ベース",
@@ -1372,7 +1336,6 @@
     }
    ]
   },
-  "use_layers": true,
   "layer_ref": "key"
  },
  "iris_circle": {

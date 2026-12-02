@@ -5,7 +5,7 @@
 
 MODEL = {"view": CHAR["view"]} if CHAR.get("view") else {}
 MODEL["fit"] = {"s": round(float(S), 6), "ox": ox, "oy": oy}      # 3 倍の絵の座標 → モデルの座標（x' = ox + s・x）。基準画像と同じ縮尺で並べる道具（fidscale.py）が使う
-MODEL.update({"size": [OW, max(6000, YMAX + 200)], "yMax": YMAX, "tune": TUNE, "params": PARAMS_DEF, "neck": {"complete": bool(os.environ.get("NECKDOWN") or os.environ.get("NECK_ONLY"))}, "mouthVector": MOUTH_VEC, "layers": layers, "curves": curves})
+MODEL.update({"size": [OW, max(6000, YMAX + 200)], "yMax": YMAX, "tune": TUNE, "params": PARAMS_DEF, "neck": {"complete": bool(os.environ.get("NECKDOWN") or os.environ.get("NECK_ONLY"))}, "layers": layers, "curves": curves})
 # 揺れ物の動かし方（エンジンの physics）。レイヤーがそろっているものだけ渡す。physics_tune は、画面の「今の調整値を書き出す」で出した値
 PHYS = []
 LAYER_NAMES_ = {l_["name"] for l_ in layers}
@@ -111,10 +111,6 @@ if CHAR.get("eyeTune"):
     MODEL["eyeTune"] = CHAR["eyeTune"]              # 瞳の動き（ぷるん・うるみ・視線のはずみ。画面の「瞳の動き」で決めて書き出した値）
 if LOCK_META and CLUMP_:
     MODEL["hairClumps"] = LOCK_META                 # 房ごとの、揺れ方の種類・根元・毛先（エンジンが、この軸に沿って、長さを変えずに曲げる）
-elif LOCK_META:
-    MODEL["hairLocks"] = LOCK_META                  # 毛束ごとの、揺れ方の種類・根元・毛先
-    MODEL["hairField"] = HAIR_FIELD                 # 髪の全体の「流れ」の、根元の高さと長さ
-    MODEL["hairBases"] = HAIR_BASES                 # 下地のレイヤー（流れだけで動かす）
 if LOCK_META and CLUMP_:
     CHAR["hair_rigid"] = list(CHAR.get("hair_rigid", [])) + ["前髪下地"]
 if LOCK_META and man_.get("front_cover"):
