@@ -1,5 +1,6 @@
 {
   "models": [
-    { "name": "usagi", "label": "うさぎ" }
+    { "name": "usagi", "label": "うさぎ" },
+    { "name": "akuma", "label": "あくま" }
   ]
 }

@@ -71,6 +71,12 @@ The window that opened (the black console) is a small local server. To stop it, 
 - Settings (`char.json`), prompts for the image generator (`prompts/`) and the original picture (`src.png`): `partsgen/chars/usagi/` (the example to follow when building a new character)
 - The usagi artwork is under its own terms, separate from the MIT License of the code ([License](#license)).
 
+**akuma (あくま)** — a full-body model. The wings and the tail swing, and a small fang shows when the mouth opens. The eye height, the closed-eye position, the mouth size and the double-eyelid line are matched to the original picture automatically at export (`"auto_calib": true` in `char.json`).
+
+- Model: `models/akuma/`
+- Settings, prompts and the original picture: `partsgen/chars/akuma/` (an example of a full-body character with drawn-in legs, and of `auto_calib`)
+- The akuma artwork is also under its own terms, separate from the MIT License of the code ([License](#license)).
+
 ## Controls
 
 The panel on the left has three levels. For everyday use you only need the top one.
@@ -79,7 +85,7 @@ The panel on the left has three levels. For everyday use you only need the top o
 
 | Control (label in the panel) | What it does |
 |---|---|
-| Model selector (top) | Switches models: the bundled usagi and any you made (with only one model, its name is shown instead) |
+| Model selector (top) | Switches models: the bundled usagi and akuma and any you made (with only one model, its name is shown instead) |
 | 動かし方 (drive mode) | マウス = follow the mouse, カメラ = follow your face with a webcam, おまかせ = repeat a scripted act of about 14 seconds. Pressing マウス also resets the expression |
 | マイクで口パク (mic lip sync) | Moves the mouth with your voice; the shape follows the vowel. The bar on the right shows the volume |
 | 口パクデモ (lip sync demo) | Shows a talking mouth without sound |
@@ -157,7 +163,7 @@ The finished model goes to `models/<name>/` and opens from the selector at the t
 - Use a picture you are allowed to use.
 - A new character's settings (`partsgen/chars/<name>/char.json`) use the Unlimited format (`"format": 2`). Anything left out gets the defaults for full-body, soft bouncy motion and face finishing (see "Unlimited の書き方" in `partsgen/WORKFLOW.md`). Settings in the original Keshin2D format (without `"format"`) are not read.
 
-The settings and prompts of the bundled usagi (`partsgen/chars/usagi/`) are the example for building a full-body character.
+The settings and prompts of the bundled usagi (`partsgen/chars/usagi/`) and akuma (`partsgen/chars/akuma/`) are the examples for building a full-body character. akuma has legs drawn in that the original picture did not have, and uses `auto_calib`.
 
 ## Documentation
 
@@ -184,12 +190,12 @@ Folder layout:
 | `js/render.js`, `js/input.js`, `js/ui.js` | Rendering, input (mouse, camera, mic, demo), control panel |
 | `js/keyshape.js` | Drives the eyes and the mouth by deforming drawn key shapes |
 | `js/lipsync.js` | Microphone lip sync (volume and vowels) |
-| `models/<name>/` | A model (`model.json` and `parts/*.png`). `usagi` is bundled |
+| `models/<name>/` | A model (`model.json` and `parts/*.png`). `usagi` and `akuma` are bundled |
 | `models/index.json` | The list for the model selector (`tools/serve.py` adds your own models automatically) |
 | `tools/serve.py` | The local server used by `start.bat` and `start.sh` |
 | `tools/check_repo.py` | Checks that the repository is complete and consistent |
 | `vendor/mediapipe/` | Webcam face tracking (MediaPipe Tasks Vision 0.10.14 and the Face Landmarker model, with checksums in `SHASUMS256.txt`) |
-| `partsgen/` | Tools and documents for building a new character; `partsgen/chars/` holds the template (`_template`) and usagi's settings, prompts and original picture |
+| `partsgen/` | Tools and documents for building a new character; `partsgen/chars/` holds the template (`_template`) and the settings, prompts and original pictures of usagi and akuma |
 | `docs/images/` | Pictures used on this page |
 
 It also runs from static hosting such as GitHub Pages, without the server. In that case the selector shows the models listed in `models/index.json`.
@@ -266,6 +272,7 @@ The original Keshin2D is by rotejin ([rotejin/Keshin2D](https://github.com/rotej
 
 - The code (`js/`, `tools/`, `partsgen/` and the rest) is under the [MIT License](LICENSE) (the copyright notice of the original Keshin2D, rotejin, is kept, and Kakko's is added). Only the MediaPipe files bundled in `vendor/mediapipe/` are Apache License 2.0.
 - **The usagi artwork** (the images in `models/usagi/`, `partsgen/chars/usagi/src.png` and the pictures in `docs/images/`) is Kakko's work and is under its own terms, separate from the MIT License. The terms will be written here before release (until then, please do not redistribute or reuse it elsewhere).
+- **The akuma artwork** (the images in `models/akuma/` and `partsgen/chars/akuma/src.png`) is also under its own terms, separate from the MIT License. Its author and terms will be written here before release (until then, please do not redistribute or reuse it elsewhere).
 - Third-party notices: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 
 A character you build from your own picture is yours (subject to the rights in your source picture and the terms of the image generator you used).

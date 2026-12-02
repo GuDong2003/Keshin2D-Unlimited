@@ -70,6 +70,12 @@ Keshin2D Unlimited は、ろてじんさんの [Keshin2D](https://github.com/rot
 - 設定（`char.json`）・画像生成への指示文（`prompts/`）・元の絵（`src.png`）: `partsgen/chars/usagi/`（新しいキャラを作るときの手本）
 - うさぎの絵の利用条件は、プログラムの MIT とは別です（[ライセンス](#ライセンス)）。
 
+**あくま（`akuma`）** — 全身のモデル。羽としっぽが揺れ、口を開けると、小さなキバが 1 本のぞきます。目の高さ・閉じた目の位置・口の大きさ・二重の線は、書き出しのとき、元の絵に合わせて自動で決めています（`char.json` の `"auto_calib": true`）。
+
+- モデル: `models/akuma/`
+- 設定・指示文・元の絵: `partsgen/chars/akuma/`（脚を描き足した全身のキャラ・自動の合わせの手本）
+- あくまの絵の利用条件も、プログラムの MIT とは別です（[ライセンス](#ライセンス)）。
+
 ## 画面の操作
 
 左のパネルは、上から 3 つに分かれています。ふだん使うのは、いちばん上だけです。
@@ -155,7 +161,7 @@ http://127.0.0.1:8770/index.html?model=usagi&ui=0&bg=transparent
 - 渡す絵は、自分が使ってよい絵にしてください。
 - 新しいキャラの設定（`partsgen/chars/<名前>/char.json`）は、Unlimited の書き方（`"format": 2`）です。書かない項目は、全身・ふわふわの動き・顔の仕上げの初期値になります（くわしくは `partsgen/WORKFLOW.md` の「Unlimited の書き方」）。もとの Keshin2D の書き方の設定（`"format"` が無い物）は、読めません。
 
-同梱のうさぎの設定と指示文（`partsgen/chars/usagi/`）が、全身のキャラを作るときの手本です。
+同梱のうさぎ（`partsgen/chars/usagi/`）と、あくま（`partsgen/chars/akuma/`）の設定と指示文が、全身のキャラを作るときの手本です。あくまは、元の絵に無い脚を描き足し、自動の合わせ（`auto_calib`）を使っています。
 
 ## ドキュメント
 
@@ -180,7 +186,7 @@ http://127.0.0.1:8770/index.html?model=usagi&ui=0&bg=transparent
 | `js/render.js`・`js/input.js`・`js/ui.js` | 描画、入力（マウス・カメラ・マイク・デモ）、操作パネル |
 | `js/keyshape.js` | 目と口を、描いた絵（キーの形）の変形で動かす |
 | `js/lipsync.js` | マイクの口パク（音の大きさと母音） |
-| `models/<名前>/` | モデル（`model.json` と `parts/*.png`）。同梱は `usagi` |
+| `models/<名前>/` | モデル（`model.json` と `parts/*.png`）。同梱は `usagi` と `akuma` |
 | `models/index.json` | パネルの「モデルを選ぶ欄」に出すモデルの一覧（`tools/serve.py` で開くと、自分で作ったモデルも自動で足されます） |
 | `tools/serve.py` | 表示用のサーバー（`start.bat`・`start.sh` が使う） |
 | `tools/check_repo.py` | リポジトリの中身が、そろっているかの検査 |
@@ -262,6 +268,7 @@ Python が入っていないか、古い版です。<https://www.python.org/down
 
 - プログラム（`js/`・`tools/`・`partsgen/` ほか）は [MIT License](LICENSE) です（もとにした Keshin2D の著作権表示「ろてじん」を残し、Kakko の著作権表示を足しています）。`vendor/mediapipe/` に同梱した MediaPipe だけは、Apache License 2.0 です。
 - **うさぎの絵**（`models/usagi/` の絵、`partsgen/chars/usagi/src.png`、`docs/images/` の絵）は、Kakko の作品で、プログラムの MIT とは別の条件です。条件は、公開までに、ここに書きます（それまでは、ほかへの再配布・転用をしないでください）。
+- **あくまの絵**（`models/akuma/` の絵、`partsgen/chars/akuma/src.png`）も、プログラムの MIT とは別の条件です。作者と条件は、公開までに、ここに書きます（それまでは、ほかへの再配布・転用をしないでください）。
 - 使わせてもらっている物と、そのライセンス: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 
 自分の絵から作ったキャラクターは、あなたのものです（元の絵の権利と、画像生成サービスの規約に従ってください）。

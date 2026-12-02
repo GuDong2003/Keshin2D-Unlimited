@@ -24,12 +24,16 @@ desktop.ini
 .idea/
 
 # 自分で作ったモデル・設定・起動用の bat（公開リポジトリへ、うっかり入れない。入れるときは git add -f）
-# 同梱のモデルは usagi の 1 体（設定 char.json・指示文 prompts/・元の絵 src.png も入れる）
+# 同梱のモデルは usagi と akuma の 2 体（設定 char.json・指示文 prompts/・元の絵 src.png も入れる）
 models/*/
 !models/usagi/
+!models/akuma/
 partsgen/chars/*/
 !partsgen/chars/_template/
 !partsgen/chars/usagi/
-# usagi の作業ノート（助言・記録・計画）は入れない
+!partsgen/chars/akuma/
+# 作業ノート（助言・記録・計画）と、見比べの絵は入れない
 partsgen/chars/usagi/*.md
+partsgen/chars/akuma/*.md
+partsgen/chars/akuma/_redesign/
 start_*.bat
