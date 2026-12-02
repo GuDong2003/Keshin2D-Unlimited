@@ -1,6 +1,7 @@
 {
  "_comment": "新しいキャラの出発点。chars/<キャラ名>/ へ写して使う。道具（eye.py・build.py・build2.py）は環境変数 CHARCFG でこのファイルを読む（pipeline.py が渡す）。\"format\": 2 = Unlimited の書き方（書かない項目は初期値。partsgen/tools/charfmt.py）",
  "_todo": [
+  "段階 1（全身のキャラ）: 先に全身の基準画像 00f を描かせる（prompt_00f.txt。手本 prompt_example_00f.txt。頭から足の先まで、元の絵の頭身のまま）。00 の指示文には、prompt_example_00.txt の「full.png」の段落を足す（00f の上の部分を、比率を変えずに大きく清書）。PY upscale のあと PY fullfit で重ね合わせを見る。脚・しっぽなどの extras.jobs の ref は \"from\": \"00f_full\"（範囲は 00f の 3 倍の絵の座標）。胸から上だけのキャラは 00f を描かない",
   "auto_calib: true（消さない）: 書き出しのとき、目の高さ key_eye_dy・目の開き key_eye_rest・閉じた目と細めた目の目頭 key_eye_adjust の dx・口の大きさ key_mouth_scale・二重の線 keyEyeCreaseFollow を、基準画像に合わせて決める（_check/auto_calib.json）。自分で書いた値が勝つ。閉じた目の大きさ（sx・sy）は手で。瞳を基準画像と同じだけまぶたに隠すなら iris_fit_lid に \"mode\": \"match_base\"",
   "段階 6: PY model のたびに PY calib <キャラ名>（基準画像とモデルの数字の照らし合わせ。_check/calib.txt）。FIX を 0 に、WARN を 1 つずつ見て決める",
   "段階 6（目）: model_out.log の「目の高さ」を見て、ずれていれば key_eye_dy。key_eye_rest は、シートの開いた目が見開いているとき（開きの比 1.08 倍より上）だけ書く。key_eye_slope は、キーと片側を指定する（{\"glare\": {\"outer\": 3.5}}。数 1 つは、開いた目の目頭まで削って、視線で瞳が切れる）。瞳は iris_fit_lid（初期値）で上下のまぶたにくっつく（iris_scale・iris_dy を書くと、しない）。keyshape.py eye の標準の末尾に --no-edge-erode",

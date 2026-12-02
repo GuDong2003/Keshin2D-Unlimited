@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """extras.py <作業フォルダ> <番号>=<出力の名前> ...
+   extras.py <作業フォルダ> --fullfit      全身の基準画像（00f_full）と基準画像（00_base）の重ね合わせを求め直す（_full_fit.json・_check/full_fit.png）
 
 追加で描かせた絵（揺れ物など。char.json の extras.jobs）を、もとの絵の中の位置へ置く。
 
@@ -7,6 +8,7 @@
 見本と描かせた絵の間で、同じ模様の点を対応させ（SIFT + RANSAC）、拡大率・回転・位置を求めて、
 （模様の少ない小さな絵は点が取れないので、形と色を、大きさを変えながら見本の上で探す）
 3 倍の絵と同じ大きさのキャンバスへ置く（<名前>_placed.png）。位置を合わせて描かせるより、位置も質も確実。
+見本の範囲を、全身の基準画像（ref の "from": "00f_full"）の上で決めた絵は、00f の座標で置いてから、00 の座標へ写す（full_fit）。
 
 対応が取れないとき（模様の少ない小さな絵など）は、char.json の extras.jobs.<番号>.place = [拡大率, 左, 上]（3 倍の絵での値）で手で置く。
 確認用に、もとの絵と重ねて比べる絵を _check/p_<番号>.png に出す（左: もとの絵、中: 置いた絵、右: 交互に重ねた絵）。
@@ -159,9 +161,65 @@ def register_shape(gen, ref):
     return np.float64([[sc, 0, tx - sc * bx0], [0, sc, ty - sc * by0]]), v
 
 
+FULL = "00f_full"          # 全身の基準画像（段階 1。頭から足の先まで）
+
+
+def full_fit(work, force=False):
+    """全身の基準画像（00f_full）の 3 倍の絵 → 基準画像（00_base）の 3 倍の絵 への相似変換（2x3）を、重なる所（頭〜太もも）の
+    同じ模様の点（SIFT + RANSAC）で求め、<作業フォルダ>/_full_fit.json に残す（あれば、それを使う。force で求め直す）。
+    00 は、00f の上の部分を、比率を変えずに大きく清書させた絵なので、倍率と位置だけで重なる（脚・しっぽなど 00 の外の物は、
+    00f の上で範囲を決めて描かせ、この変換で 00 の座標へ写して置く。頭身や脚の長さを、推測で決めない）。
+    確認の絵: _check/full_fit.png（左: 00、中: 00 の位置へ写した 00f、右: 交互に重ねた絵。ずれていると、ます目の境で線が食い違う）"""
+    jp = os.path.join(work, "_full_fit.json")
+    if os.path.isfile(jp) and not force:
+        return np.float32(json.load(open(jp))["T"])
+    def load3(stem):
+        p3 = os.path.join(work, stem + "_3x.png")
+        if os.path.isfile(p3):
+            return Image.open(p3).convert("RGBA"), 1.0
+        p1 = os.path.join(work, stem + ".png")
+        if not os.path.isfile(p1):
+            sys.exit("絵がありません: " + p1)
+        return Image.open(p1).convert("RGBA"), 3.0         # 拡大していない絵は、座標を 3 倍に直す
+    base, kb = load3("00_base")
+    full, kf = load3(FULL)
+    # 大きい絵どうしは、点の対応に時間がかかるので、長辺 1600 ほどに縮めて合わせ、倍率を戻す
+    fb, ff = min(1.0, 1600.0 / max(base.size)), min(1.0, 1600.0 / max(full.size))
+    bs = np.asarray(base.resize((int(base.width * fb), int(base.height * fb)), Image.LANCZOS))
+    fs = np.asarray(full.resize((int(full.width * ff), int(full.height * ff)), Image.LANCZOS))
+    M, cnt = register(bs, on_gray(fs))                     # 00（縮めた）→ 00f（縮めた）
+    if M is None or cnt < 40:
+        sys.exit("全身の基準画像（%s）と基準画像（00_base）の重なりが取れません（対応 %d 点）。00 を、00f の上の部分の清書として描き直します" % (FULL, cnt))
+    # 3 倍の絵どうしの変換に直す: 00（3 倍）→ 00 縮め → 00f 縮め → 00f（3 倍）
+    S1 = np.float64([[fb / kb, 0, 0], [0, fb / kb, 0], [0, 0, 1]])
+    S2 = np.float64([[kf / ff, 0, 0], [0, kf / ff, 0], [0, 0, 1]])
+    Mb2f = S2 @ np.vstack([M.astype(np.float64), [0, 0, 1]]) @ S1
+    T = np.linalg.inv(Mb2f)[:2]                            # 00f（3 倍）→ 00（3 倍）
+    sc = float(np.hypot(T[0, 0], T[1, 0]))
+    json.dump({"T": T.tolist(), "points": cnt, "scale": sc, "rot_deg": float(np.degrees(np.arctan2(T[1, 0], T[0, 0])))}, open(jp, "w"), indent=1)
+    # 確認の絵（縮めて）
+    W0, H0 = int(base.width * kb), int(base.height * kb)
+    f3 = np.asarray(full.resize((int(full.width * kf), int(full.height * kf)), Image.LANCZOS)) if kf != 1 else np.asarray(full)
+    b3 = np.asarray(base.resize((W0, H0), Image.LANCZOS)) if kb != 1 else np.asarray(base)
+    wf = cv2.warpAffine(premult(f3), T.astype(np.float32), (W0, H0), flags=cv2.INTER_AREA)
+    a = on_gray(b3, 90); b = on_gray(unpremult(np.clip(wf, 0, 255)), 90)
+    yy, xx = np.mgrid[0:H0, 0:W0]
+    chk = np.where((((xx // 160) + (yy // 160)) % 2 == 0)[..., None], a, b)
+    im = Image.fromarray(np.hstack([a, b, chk]))
+    im = im.resize((2400, int(im.height * 2400 / im.width)), Image.LANCZOS)
+    os.makedirs(os.path.join(work, "_check"), exist_ok=True)
+    im.save(os.path.join(work, "_check", "full_fit.png"))
+    print("全身の基準画像 → 基準画像: 対応 %d 点、倍率 %.3f、回転 %.2f°、ずらし %.0f,%.0f（3 倍の絵）。00f の高さは、00 の座標で %.0f 画素"
+          % (cnt, sc, np.degrees(np.arctan2(T[1, 0], T[0, 0])), T[0, 2], T[1, 2], full.height * kf * sc))
+    return np.float32(T)
+
+
 def main():
     work = sys.argv[1]
     os.makedirs(os.path.join(work, "_check"), exist_ok=True)
+    if sys.argv[2:3] == ["--fullfit"]:
+        full_fit(work, force=True)
+        return
     bad = 0
     for arg in sys.argv[2:]:
         n, out = arg.split("=")
@@ -189,6 +247,15 @@ def main():
         gen = np.asarray(Image.open(src).convert("RGBA"))
         base = Image.open(os.path.join(work, meta["from"] + "_3x.png")).convert("RGBA")
         W, H = base.size
+        TF = None
+        if meta["from"] == FULL:
+            # 全身の基準画像（00f）の上で範囲を決めた絵: 00f の座標で置いてから、00 の座標へ写す（full_fit）。キャンバスは 00 の大きさで、
+            # 下は、00f の足の先まで入る高さ（canvas_h が大きければ、そちら）
+            TF = full_fit(work).astype(np.float64)
+            fh = base.height
+            base = Image.open(os.path.join(work, "00_base_3x.png")).convert("RGBA")
+            W, H = base.size
+            H = max(H, int(np.ceil(TF[1, 1] * fh + TF[1, 2])) + 40)
         # canvas_h（3 倍の絵の画素。書かなければ、もとの絵と同じ高さ）: 置く絵の高さ。もとの絵より下へはみ出す物（全身の脚など）を置くとき
         H = max(H, int(JOBS.get(n, {}).get("canvas_h", 0)))
         x0, y0 = meta["box"][0], meta["box"][1]
@@ -219,6 +286,9 @@ def main():
             info = "%s  拡大率 %.3f  回転 %.2f°" % (how, sc, np.degrees(np.arctan2(M[1, 0], M[0, 0])))
             if sc > 1.15 and up == 1.0:
                 info += "  ※ 引き伸ばして置いています（先に upscale で拡大すると、線がくっきりします）"
+        if TF is not None:
+            A = (np.vstack([TF, [0, 0, 1]]) @ np.vstack([A.astype(np.float64), [0, 0, 1]]))[:2].astype(np.float32)
+            info += "  → 全身の基準画像から 00 の座標へ"
         sc_net = float(np.hypot(A[0, 0], A[1, 0]))
         placed = cv2.warpAffine(premult(gen), A, (W, H), flags=cv2.INTER_AREA if sc_net < 0.7 else cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
         res = unpremult(np.clip(placed, 0, 255))

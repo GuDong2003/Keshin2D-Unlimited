@@ -10,6 +10,7 @@
   pipeline.py model   <キャラ名> [モデル名]    モデルを書き出す。成功したときだけ models/<モデル名> を差し替える
   pipeline.py shots   <キャラ名> [モデル名]    決まった姿勢を一括で撮る（regress.py shoot）
   pipeline.py audit   <キャラ名> [モデル名]    各パーツを単体で緑の背景に出す（parts_audit.py）。作業フォルダの _audit/
+  pipeline.py fullfit <キャラ名>               全身の基準画像（00f）と基準画像（00）の重ね合わせ（倍率と位置）を求める。_full_fit.json・_check/full_fit.png
   pipeline.py calib   <キャラ名> [モデル名]    基準画像とモデルを、数字で照らし合わせる（base_calib.py。目の高さ・瞳とまぶた・閉じた目・二重の線・口・おでこ）。
                                            モデルは変えない。作業フォルダの _check/calib.txt
   pipeline.py fidelity <キャラ名> [モデル名]   元の絵・00_base・モデルの顔を同じ大きさで並べる（fidelity.py）。作業フォルダの _check/fidelity.png
@@ -39,6 +40,7 @@ from charfmt import with_defaults
 
 # 番号 -> (出力の名前, 入力 {指示文の中での名前: 作業フォルダの絵})
 JOBS = {
+    "00f": ("00f_full", {"src": "src"}),     # 全身の基準画像（頭から足の先まで。段階 1 の最初。00 の見本と、00 の外の物を置く座標になる）
     "00": ("00_base", {"src": "src"}),
     "01": ("01_base_nohair", {"base": "00_base"}),
     "03": ("03_front_hair", {"base": "00_base", "nohair": "01_base_nohair"}),
@@ -111,6 +113,9 @@ def setup(o):
     for n, ins in (o.conf.get("job_inputs") or {}).items():
         if n in JOBS:
             JOBS[n] = (JOBS[n][0], dict(ins))
+    # 全身の基準画像（00f_full）があれば、00 に見本として渡す（指示文の中での名前は full。00 は、その上の部分を、比率を変えずに大きく清書する）
+    if os.path.isfile(os.path.join(o.work, "00f_full.png")) and "full" not in JOBS["00"][1]:
+        JOBS["00"] = (JOBS["00"][0], dict(JOBS["00"][1], full="00f_full"))
     os.environ["CHARCFG"] = o.cfg if os.path.isfile(o.cfg) else ""
     if not os.environ["CHARCFG"]:
         del os.environ["CHARCFG"]
@@ -492,6 +497,11 @@ def audit(o):
     sys.exit(subprocess.run(PY + ["-X", "utf8", os.path.join(HERE, "parts_audit.py"), os.path.join(ROOT, "models", name), os.path.join(o.work, "_audit")]).returncode)
 
 
+def fullfit(o):
+    """全身の基準画像（00f_full）と基準画像（00_base）の重ね合わせ（倍率と位置）を求める（extras.py --fullfit）。PY upscale のあと、止まる所 1 で見る"""
+    sys.exit(subprocess.run(PY + [os.path.join(HERE, "extras.py"), o.work, "--fullfit"]).returncode)
+
+
 def calib(o):
     name = (o.args[0] if o.args else o.char)
     sys.exit(subprocess.run(PY + [os.path.join(HERE, "base_calib.py"), o.char, name, o.work]).returncode)
@@ -569,7 +579,7 @@ def install_upscaler(o):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["check", "install-upscaler", "draw", "upscale", "place", "face", "model", "shots", "audit", "calib", "fidelity", "status"])
+    ap.add_argument("cmd", choices=["check", "install-upscaler", "draw", "upscale", "place", "face", "model", "shots", "audit", "calib", "fullfit", "fidelity", "status"])
     ap.add_argument("char", nargs="?")
     ap.add_argument("args", nargs="*")
     ap.add_argument("--work", help="キャラ 1 体の作業フォルダ（英数字だけのパス）。置き場所ごと変えるのは、環境変数 KESHIN2D_WORK")
@@ -584,4 +594,4 @@ if __name__ == "__main__":
     if not o.char:
         ap.error("キャラ名を指定してください（例: pipeline.py %s mychara）" % o.cmd)
     setup(o)
-    {"draw": draw, "upscale": upscale, "place": place, "face": face, "model": model, "shots": shots, "audit": audit, "calib": calib, "fidelity": fidelity, "status": status}[o.cmd](o)
+    {"draw": draw, "upscale": upscale, "place": place, "face": face, "model": model, "shots": shots, "audit": audit, "calib": calib, "fullfit": fullfit, "fidelity": fidelity, "status": status}[o.cmd](o)
