@@ -169,7 +169,7 @@ http://127.0.0.1:8770/index.html?model=usagi&ui=0&bg=transparent
 | --- | --- |
 | 自分のキャラクターを作る（要るもの・準備・流れ） | [partsgen/README.md](partsgen/README.md) |
 | エージェントに渡す指示文 | [partsgen/MASTER_PROMPT.md](partsgen/MASTER_PROMPT.md) |
-| 手順の全部（段階 0〜8、設定の項目、章ごとの落とし穴） | [partsgen/WORKFLOW.md](partsgen/WORKFLOW.md) |
+| 手順の全部（準備・工程表（段階 0〜8）・部品ごとの作り方・値と確かめ の 4 部） | [partsgen/WORKFLOW.md](partsgen/WORKFLOW.md) |
 | 品質の基準、確かめ方、失敗と直し方 | [partsgen/KNOWHOW.md](partsgen/KNOWHOW.md) |
 | コーディング AI 向けの作業の決まり | [AGENTS.md](AGENTS.md) |
 | 変更の履歴 | [CHANGELOG.md](CHANGELOG.md) |

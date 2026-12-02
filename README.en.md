@@ -173,7 +173,7 @@ Everything below except this page is in Japanese.
 | --- | --- |
 | Building your own character (requirements, setup, flow) | [partsgen/README.md](partsgen/README.md) |
 | The prompt to give the agent | [partsgen/MASTER_PROMPT.md](partsgen/MASTER_PROMPT.md) |
-| The whole workflow (stages 0–8, settings, pitfalls) | [partsgen/WORKFLOW.md](partsgen/WORKFLOW.md) |
+| The whole workflow, in four parts: setup, stages 0–8, how each part is made, settings and checks (Japanese) | [partsgen/WORKFLOW.md](partsgen/WORKFLOW.md) |
 | Quality bar, how to check, failures and fixes | [partsgen/KNOWHOW.md](partsgen/KNOWHOW.md) |
 | Rules for coding agents | [AGENTS.md](AGENTS.md) |
 | Change history | [CHANGELOG.md](CHANGELOG.md) |

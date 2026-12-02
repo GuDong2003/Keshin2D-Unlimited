@@ -67,7 +67,7 @@ if os.environ.get("HAIR_LOCKS") and os.path.isfile(os.environ["HAIR_LOCKS"]):
         spec[j_] = spec[j_][:2] + ((shadow_rgb, shad * 0.9),) + spec[j_][3:]
     # extras.layers の "under": 追加の絵を、房に置き換えたあとのレイヤー（前房08 など）の「すぐ下」へ移す（書かなければ、"after" で入れた場所のまま = 前と同じ）。
     # "after": "前髪1" で足した絵は、前の髪の房の全部より上に来る。アホ毛のように、髪の中から生えている物は、根元の切り口が、髪の上に乗って見える。
-    # 根元を覆う房（つむじの巻き毛など）の名前を書いて、その下へ入れる。房の名前は、model.json の hairClumps か、hair/locks/_clumps_front.png で見る
+    # 根元を覆う房（つむじの巻き毛など）の名前を書いて、その下へ入れる。層の名前は、char.json の hair.front.layers の name（重なりは hair/layers/_layers_overlay.png）
     for e_ in (CHAR.get("extras") or {}).get("layers", []):
         if e_.get("under"):
             names_ = [n_ for n_, *_ in spec]
