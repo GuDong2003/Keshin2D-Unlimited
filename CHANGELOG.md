@@ -3,16 +3,15 @@
 このプロジェクトの主な変更を記録します。
 All notable changes to this project are recorded here.
 
-## Keshin2D Unlimited（未公開 / Unreleased）
+## [1.0.0] - 2026-12-03 — Keshin2D Unlimited ver1
 
-もとにした Keshin2D 0.1.0（下）から分けた版です。 / Split from Keshin2D 0.1.0 (below).
+Keshin2D Unlimited の最初の公開版です。もとにした Keshin2D 0.1.0（下）から分けた版です。 / The first public release of Keshin2D Unlimited, split from Keshin2D 0.1.0 (below).
 
 - 全身のモデル・ふわふわの動き・顔の仕上げを、標準（`char.json` の `"format": 2` の初期値）にした。 / Full-body models, soft bouncy motion and face finishing are the standard (`"format": 2` defaults).
 - エンジン（`js/`）と書き出しの道具（`partsgen/tools/build/`）を、役割ごとのファイルに分けた。レイヤーの後処理は `layer_ops`、揺れ物は名前つきの初期値（`"preset"`）。 / The engine and the export tools are split into files by role; layer post-processing is `layer_ops`, physics uses named presets.
 - 同梱のモデルを、うさぎ（`usagi`）とあくま（`akuma`）にした（もとの kurage02・chiwa は入れていない）。 / The bundled models are usagi and akuma (kurage02 and chiwa are not included).
 - 2 体とも使っていない、前の作り方を外した: 清書した閉じ目と途中のコマで動かす目、式で描く口（`mouthVector`）、毛束 1 つ = レイヤー 1 枚の髪、房で作る髪の手順（`hairlocks.py`・`hairclumps.py`・`hairseeds.py`・`hairpick.py`・`haircover.py`）。目と口はキーの形、髪は重ねる層だけになった（キーの形の無いモデルは開けない）。 / Removed the older methods neither bundled model uses (frame/closed-eye images, vector mouth, hair locks, the clump hair workflow); eyes and mouths are key shapes only, hair is layers only.
 - 表情の標準を、ふんわり丸い口・やさしい目・12 個の表情にした。基準画像とモデルを数字で照らし合わせる `pipeline.py calib` と、書き出しのとき基準画像に合わせて値を決める `auto_calib` を足した。 / Softer default expressions (round mouths, gentle eyes, 12 expressions); added `pipeline.py calib` (numeric check against the base picture) and `auto_calib` (values matched to the base picture at export).
-
 - 公開の前の確かめを、まとめて走らせる `tools/release_check.py` を足した（JS の文法・リポジトリの検査・git の衛生・`calib`・書き出しの比べ・64 姿勢・画面の操作・撮影の処理の残り）。 / Added `tools/release_check.py`, which runs the pre-release checks in order (JS syntax, repository checks, git hygiene, calib, re-export comparison, 64 poses, UI check, leftover processes).
 - 追加で描かせた絵の仕上げ `extras.jobs.<番号>.bg_key`（単色の背景を抜く）と `patch`（もとの絵の一部だけを置き換える）を足した。あくまのパーカーの紐が、道具だけで作り直せるようになった。 / Added `bg_key` (remove a flat background) and `patch` (replace only part of the original picture) to `extras.jobs`; akuma's hoodie strings can now be rebuilt with the tools alone.
 - 使われていない、前の作り方の指示文（髪のデザイン・房、全体の涙、閉じた目・笑った目の絵）と、書き出しの道具の中の、どこからも通らない髪の通り道・項目（`hair_drop`・`bangs_tip_y` など）を外した（2 体の書き出しは変わらない）。手順書の中の、エンジンのファイルの場所を、分けたあとの物に直した。 / Removed unused prompts and dead hair code paths and settings from older methods (the bundled models export unchanged), and updated engine file references in the guides.
@@ -64,4 +63,5 @@ All notable changes to this project are recorded here.
 - Japanese and English READMEs, a guide for coding agents (`AGENTS.md`), security, support and contributing guides, issue and pull request templates.
 - Repository checks (`tools/check_repo.py`) and CI on GitHub Actions.
 
+[1.0.0]: https://github.com/sa2kiryo/Keshin2D-Unlimited/releases/tag/v1.0.0
 [0.1.0]: https://github.com/rotejin/Keshin2D/releases/tag/v0.1.0
