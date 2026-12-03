@@ -228,7 +228,7 @@ def layer_draw(c, part):
 
 def layer_locks(c):
     h = c.hair
-    cfg = {'out': 'layers', 'center_x': h['center_x'], 'head_r': h['head_r'], 'bangs_tip_y': h['bangs_tip_y'], 'ref_bg': list(c.ref_bg),
+    cfg = {'out': 'layers', 'center_x': h['center_x'], 'ref_bg': list(c.ref_bg),
            'base': os.path.join(c.work, '00_base_3x.png'), 'src': os.path.join(c.hd, 'src'),
            'parts': {part: h[part]['layers'] for part in ('front', 'back') if part in h and h[part].get('layers')}}
     # 前の土台の、おでこへのぞく所を抜く（char.json の hair_base_clip_gaps。"format": 2 の初期値 {"margin": 24, "feather": 12}。null で、しない）

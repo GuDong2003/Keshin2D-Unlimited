@@ -13,12 +13,12 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/usagi.jpg" width="640" alt="Expressions and head turns of the bundled model usagi">
+  <img src="docs/images/keyvisual.jpg" width="800" alt="Keshin2D Unlimited ver1 with the bundled akuma and usagi">
 </p>
 
 Keshin2D Unlimited ("keshin", 化身, is the Japanese word for avatar) deforms a character's layered artwork with WebGL2 meshes every frame: head turn, gaze, blinks, expressions, mouth shapes, and hair and accessory physics. No dedicated modeling software is needed. All you need to run it is Python and a browser.
 
-Keshin2D Unlimited is based on [Keshin2D](https://github.com/rotejin/Keshin2D) by rotejin (MIT License), with full-body models, soft bouncy motion and face finishing made the standard. The bundled model, usagi, is a full-body model built from the author's own picture with the tools and the workflow in this repository.
+Keshin2D Unlimited is based on [Keshin2D](https://github.com/rotejin/Keshin2D) by rotejin (MIT License), with full-body models, soft bouncy motion and face finishing made the standard. The bundled models, usagi and akuma, are full-body models, each built from one of the author's own pictures with the tools and the workflow in this repository.
 
 The control panel and the character-building documents are in Japanese. This page explains what the controls do.
 
@@ -48,7 +48,7 @@ Get the files with **Code → Download ZIP** on this page and extract them, or `
 A browser opens and shows usagi. Google Chrome is used if it is installed, otherwise your default browser.
 The window that opened (the black console) is a small local server. To stop it, press Ctrl+C in that window or close it.
 
-- **Switching models**: if you have made your own models, pick one with the selector at the top of the panel. To open one first, run `start.bat --model <name>` (`./start.sh --model <name>`).
+- **Switching models**: pick one of the bundled models (usagi, akuma) or any model you made with the selector at the top of the panel. To open a specific model first, run `start.bat --model <name>` (`./start.sh --model <name>`).
 - Port 8770 is used. If it is taken, the next free port is used (up to 20 ports higher). You can also pass `--port N`.
 - Opening `index.html` by double-clicking it does not work, because browsers block loading from local files. Always start it as described above.
 
@@ -58,7 +58,7 @@ The window that opened (the black console) is a small local server. To stop it, 
 
 - **Three ways to drive it**: the mouse (the character looks at the pointer), a webcam (follows your face) and a scripted idle act
 - **Expressions** (22 in the engine; each character picks the ones it uses, usagi has 12) and microphone lip sync (the mouth shape follows the vowel you say)
-- **Full-body, soft bouncy motion**: the body bounces up and down, hips and legs follow, the body twists; hair, bunny ears, the skirt and petticoat, arms and ribbons swing, with adjustable strength
+- **Full-body, soft bouncy motion**: the body bounces up and down, hips and legs follow, the body twists; hair, bunny ears, the skirt and petticoat, arms and ribbons (on akuma: the wings, the tail and the hoodie strings) swing, with adjustable strength
 - A transparent output for an **OBS** browser source
 - **A new character from one picture**, using image generation and the bundled tools ([Make your own character](#make-your-own-character))
 - Webcam frames and microphone audio are processed inside the browser only. Nothing is uploaded
@@ -71,7 +71,11 @@ The window that opened (the black console) is a small local server. To stop it, 
 - Settings (`char.json`), prompts for the image generator (`prompts/`) and the original picture (`src.png`): `partsgen/chars/usagi/` (the example to follow when building a new character)
 - The usagi artwork is under its own terms, separate from the MIT License of the code ([License](#license)).
 
-**akuma (あくま)** — a full-body model. The wings and the tail swing, and a small fang shows when the mouth opens. The eye height, the closed-eye position, the mouth size and the double-eyelid line are matched to the original picture automatically at export (`"auto_calib": true` in `char.json`).
+**akuma (あくま)** — a full-body model. The wings, the tail and the hoodie strings swing, and a small fang shows when the mouth opens. The eye height, the closed-eye position, the mouth size and the double-eyelid line are matched to the original picture automatically at export (`"auto_calib": true` in `char.json`).
+
+<p align="center">
+  <img src="docs/images/akuma.jpg" width="640" alt="Expressions and head turns of the bundled model akuma">
+</p>
 
 - Model: `models/akuma/`
 - Settings, prompts and the original picture: `partsgen/chars/akuma/` (an example of a full-body character with drawn-in legs, and of `auto_calib`)
@@ -95,8 +99,6 @@ The panel on the left has three levels. For everyday use you only need the top o
 | 隠す (hide) | Hides the panel (the H key toggles it). Move the mouse to get the ☰ button at the top left back |
 
 **好みに合わせる (tune to taste)**, opened by clicking it
-
-![Tune to taste](docs/images/viewer_prefs.jpg)
 
 | Item | What it does |
 |---|---|
@@ -194,48 +196,12 @@ Folder layout:
 | `models/index.json` | The list for the model selector (`tools/serve.py` adds your own models automatically) |
 | `tools/serve.py` | The local server used by `start.bat` and `start.sh` |
 | `tools/check_repo.py` | Checks that the repository is complete and consistent |
+| `tools/release_check.py` | Runs the pre-release checks in order and sums them up in one table (`--quick` takes seconds; the full run needs the characters' work folders) |
 | `vendor/mediapipe/` | Webcam face tracking (MediaPipe Tasks Vision 0.10.14 and the Face Landmarker model, with checksums in `SHASUMS256.txt`) |
 | `partsgen/` | Tools and documents for building a new character; `partsgen/chars/` holds the template (`_template`) and the settings, prompts and original pictures of usagi and akuma |
 | `docs/images/` | Pictures used on this page |
 
 It also runs from static hosting such as GitHub Pages, without the server. In that case the selector shows the models listed in `models/index.json`.
-
-## Troubleshooting
-
-### Windows shows a warning when I start it from the ZIP
-
-The files came from the internet, so opening `start.bat` may show a warning such as "Windows protected your PC". Before extracting, right-click the ZIP → **Properties** → tick **Unblock** at the bottom → **OK**, then extract. The warning no longer appears.
-
-### It says "Python 3.8 or later was not found."
-
-Python is missing or too old. Install it from <https://www.python.org/downloads/> and open `start.bat` again.
-
-### Nothing appears, or it stays at "画像を読み込み中…" (loading images)
-
-- Check that you did not open `index.html` directly (the address would start with `file:///`). Start it with `start.bat`, `start.sh` or `python tools/serve.py`.
-- Closing the black console window stops the server. Keep it open.
-- If the line under 動かし方 says "WebGL2 が使えません" (WebGL2 is not available), your browser does not support it. Use Google Chrome or Microsoft Edge.
-
-### The webcam does not work
-
-Pressing カメラ makes the browser ask for permission to use the camera. If you declined, allow it again from the icon at the left of the address bar. If the line under 動かし方 says "カメラを開始できませんでした" (could not start the camera), also check that no other app is using the camera.
-
-### The mouth does not move with the microphone
-
-Turning on マイクで口パク makes the browser ask for permission to use the microphone. If the volume bar moves but the mouth barely does, raise the size under 好みに合わせる → マイクの口パク. If the shapes do not match your voice, use 声を覚えさせる in the same place.
-
-### The motion went wrong, or I want my tuning reset
-
-好みを全部もとに戻す at the bottom of 好みに合わせる restores the model's defaults. Double-click the view to reset the position and size.
-
-### My new model is not in the selector
-
-- Check that `models/<name>/model.json` exists.
-- When started with `start.bat`, `start.sh` or `python tools/serve.py`, it appears automatically. On static hosting such as GitHub Pages, add a line with its name to `models/index.json`.
-
-### On Linux the panel text shows as boxes (□)
-
-No Japanese font is installed. Install one such as Noto Sans CJK (`sudo apt install fonts-noto-cjk` on Ubuntu or Debian). The artwork and the motion are not affected.
 
 ## Updating
 
@@ -247,22 +213,11 @@ Tuning values are stored in the browser and keep working. Nothing is installed, 
 
 ## Questions and bug reports
 
-Open an [issue](https://github.com/sa2kiryo/Keshin2D-Unlimited/issues/new/choose) and pick a template. [SUPPORT.md](.github/SUPPORT.md) lists what to include. Do not report vulnerabilities in public issues; follow [SECURITY.md](.github/SECURITY.md).
+Open an [issue](https://github.com/sa2kiryo/Keshin2D-Unlimited/issues/new/choose) and pick a template. [SUPPORT.md](.github/SUPPORT.md) has fixes for common problems and lists what to include. Do not report vulnerabilities in public issues; follow [SECURITY.md](.github/SECURITY.md).
 
 For anything else, contact the author at <https://unlimited.prompton.io/> or on X: [@kakowara24](https://x.com/kakowara24).
 
 The original Keshin2D is by rotejin ([rotejin/Keshin2D](https://github.com/rotejin/Keshin2D)). Please send questions about Keshin2D Unlimited here, not to rotejin.
-
-## Privacy
-
-- **Webcam**: face tracking uses MediaPipe (by Google). It is bundled in `vendor/mediapipe/`, so it works without an internet connection. Camera frames are used only inside the browser and are never recorded or uploaded.
-- **Microphone**: only the volume and the vowel are detected, inside the browser. Audio is never recorded or uploaded.
-- The viewer makes no outside network connections. Tuning values and the placement are saved in your browser.
-
-## Known issues
-
-- Webcam tracking and microphone lip sync are confirmed to work with test video and audio only. How well they follow a real face and voice is not yet tested enough.
-- The `"format": 2` defaults (such as the body bounce) were tuned on the full-body usagi. They are not yet checked on a chest-up character.
 
 ## About the name
 
@@ -270,7 +225,7 @@ The original Keshin2D is by rotejin ([rotejin/Keshin2D](https://github.com/rotej
 
 ## License
 
-- The code (`js/`, `tools/`, `partsgen/` and the rest) is under the [MIT License](LICENSE) (the copyright notice of the original Keshin2D, rotejin, is kept, and Kakko's is added). Only the MediaPipe files bundled in `vendor/mediapipe/` are Apache License 2.0.
+- The code (`js/`, `tools/`, `partsgen/` and the rest) is under the [MIT License](LICENSE) (the copyright notice of the original Keshin2D, rotejin, is kept, and Kakko's is added). Two parts are under the Apache License 2.0: the MediaPipe files bundled in `vendor/mediapipe/`, and the code rewritten from PuruPuru PNGTuber's formulas and constants (the iris bounce in `js/sway.js` and the blink timing in `js/input.js`).
 - **The usagi and akuma artwork** (the images in `models/usagi/` and `models/akuma/`, `partsgen/chars/usagi/src.png` and `partsgen/chars/akuma/src.png`, and the pictures in `docs/images/`) is Kakko's work and is under its own terms, separate from the MIT License (the same terms for both; see [Terms for the usagi and akuma artwork](#terms-for-the-usagi-and-akuma-artwork) below).
 - Third-party notices: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 

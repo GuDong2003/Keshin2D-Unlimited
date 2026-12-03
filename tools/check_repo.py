@@ -4,7 +4,8 @@
   python tools/check_repo.py
 
 確かめること:
-  1. JSON が読める（models/index.json・同梱のモデルの model.json・partsgen/chars/*/char.json ほか）
+  1. JSON が読める（models/index.json・同梱のモデルの model.json・partsgen/chars/*/char.json ほか）。同梱の char.json に、道具が知らない項目の名前が無く、
+     道具が読む項目の名前が、一覧（partsgen/tools/build/char_keys.json）に載っている
   2. models/index.json に書いたモデルがあり、model.json が指す絵が、大文字小文字まで同じ名前で全部ある
      （Windows は大文字小文字を区別しないが、GitHub Pages などは区別する）。使われていない絵が残っていない
   3. 同梱の外部の物（vendor/mediapipe）が、SHASUMS256.txt のチェックサムと合う
@@ -104,6 +105,33 @@ def check_json_and_models():
         extra = [h for h in have if h not in refs]
         say(not extra, "%s: parts/ に、使われていないファイルが無い" % n + ("（%s）" % ", ".join(extra[:5]) if extra else ""))
         say(exists_exact("partsgen/chars/%s/char.json" % n), "%s: 設定（partsgen/chars/%s/char.json）がある" % (n, n))
+
+
+# 道具が、char.json の一番上の項目を読む書き方（CHAR.get("名前")・o.conf["名前"] など）。ここで拾った名前は、char_keys.json に載っているはず
+READS = re.compile(r"(?:^|[^.\w])(?:CHAR|o\.conf|self\.conf|conf|RAW|RAW_CHAR|raw_)(?:\.get\(|\[)\s*[\"']([A-Za-z_]\w*)[\"']")
+
+
+def check_char_keys():
+    """同梱の char.json に、道具が知らない項目の名前が無い・道具が読む名前が、知っている名前の一覧（char_keys.json）に載っている"""
+    sys.path.insert(0, os.path.join(ROOT, "partsgen", "tools"))
+    import charfmt   # 標準ライブラリだけ
+    K = charfmt.known_keys()
+    unk = []
+    for c in ("usagi", "akuma", "_template"):
+        unk += ["%s: %s" % (c, u) for u in charfmt.unknown_keys(load_json(os.path.join(ROOT, "partsgen", "chars", c, "char.json")), K)]
+    tools = os.path.join(ROOT, "partsgen", "tools")
+    s99 = open(os.path.join(tools, "build", "s99_model.py"), encoding="utf-8").read()
+    m = re.search(r'for k_ in \(("browAmp".*?)\):', s99, re.S)   # model.json へ、そのまま渡す名前
+    read = set(re.findall(r'"(\w+)"', m.group(1))) if m else set()
+    for f in glob.glob(os.path.join(tools, "**", "*.py"), recursive=True):
+        with open(f, encoding="utf-8") as fh:
+            read |= set(READS.findall(fh.read()))
+    miss = sorted(read - K["top"])
+    say(not unk and not miss and m is not None,
+        "char.json の項目の名前: 同梱の 3 つ（usagi・akuma・_template）に、知らない名前が無い・道具が読む %d 個が、一覧（partsgen/tools/build/char_keys.json）に載っている" % len(read)
+        + ("（知らない名前: %s）" % " / ".join(unk[:6]) if unk else "") + ("（一覧に無い: %s）" % "・".join(miss[:8]) if miss else "")
+        + ("" if m else "（s99_model.py の、そのまま渡す名前の並びが見つからない）"))
+
 
 
 def check_vendor():
@@ -222,6 +250,7 @@ def main():
         except (AttributeError, ValueError):
             pass
     check_json_and_models()
+    check_char_keys()
     check_vendor()
     check_python()
     check_links()

@@ -1,48 +1,23 @@
 # -*- coding: utf-8 -*-
-# build2.py の段階: 房・層に分けた髪（hair_locks.json）を、レイヤーの並びへ入れる
+# build2.py の段階: 重ねる層に分けた髪（hairlayers.py の hair_locks.json）を、レイヤーの並びへ入れる
 # build2.py が、ほかの段階と同じ名前の場所（globals）で、順に実行する（ここだけで単独には動かない）。
 # もとは build2.py の 1970〜2095 行目（Unlimited のリファクタリングの段階 1 で、書き方を変えずに分けた）
 
 LOCK_META = {}
+CLUMP_ = False      # 重ねる層の髪がある（s99_model.py が、房の揺れ方 hairClumps を書き出す）
 if os.environ.get("HAIR_LOCKS") and os.path.isfile(os.environ["HAIR_LOCKS"]):
     man_ = json.load(open(os.environ["HAIR_LOCKS"], encoding="utf-8"))
     hd_ = os.path.dirname(os.environ["HAIR_LOCKS"])
     sp_ = lambda e_: Sparse(os.path.join(hd_, e_["file"]), e_["x"], e_["y"])
     names_ = [n_ for n_, *_ in spec]
-    rigid_ = []
-    # 房（tools/hairclumps.py が、毛束を前髪 5・横髪 4・後ろ髪 8 くらいにまとめたもの）があれば、毛束の代わりに房を入れる。
-    # 房のモデルでは、前髪の下地は入れない（房のすき間からは、顔が見えるのが正しい）。HAIR_CLUMPS=0 で、毛束のまま
-    CLUMP_ = bool(man_.get("clumps_front") or man_.get("clumps_back")) and os.environ.get("HAIR_CLUMPS", "1") != "0"
-    if CLUMP_:
-        man_ = dict(man_, front=man_.get("clumps_front", []), back=man_.get("clumps_back", []))
-        man_.pop("front_base", None); man_.pop("back_under", None)
-        if man_.get("clump_front_top"):
-            man_["front_base"] = man_["clump_front_top"]          # 頭頂の下地（房の根元の下。頭に付けたまま）
-        if man_.get("clump_back_under"):
-            man_["back_under"] = man_["clump_back_under"]         # 後ろ髪の下地（内側の髪。房と同じように曲げる）
-        # 外す房（char.json の hair_drop: ["後房04", …]。書かなければ全部入れる）: 別の房と同じ形の毛束が重なって、二重に見えるとき
-        drop_ = set((CHAR.get("hair_drop") or []))
-        if drop_:
-            for k_ in ("front", "back"):
-                left_ = [e_ for e_ in man_[k_] if e_["name"] not in drop_]
-                for e_ in man_[k_]:
-                    if e_["name"] in drop_:
-                        print("hair: %s を外しました（hair_drop）" % e_["name"])
-                man_[k_] = left_
-            man_["back_covers"] = [c_ for c_ in man_.get("back_covers") or [] if c_.get("over") not in drop_]
+    # front・back: 層（房）の一覧。front_base: 前の土台（頭に付けたまま）。back_cap: 後ろの土台（後頭部）。
+    # 毛束 1 つ = レイヤー 1 枚の髪と、房で作る髪（hairlocks.py・hairclumps.py）の書き出しは、段階 4 で外した
+    CLUMP_ = bool(man_.get("front") or man_.get("back"))
     if man_.get("back"):
         new_ = []
-        if man_.get("back_under"):
-            new_.append((man_["back_under"]["name"], "後ろ髪", sp_(man_["back_under"]), False))
         if man_.get("back_cap"):
             new_.append(("後頭部", "後ろ髪", sp_(man_["back_cap"]), False))
         new_ += [(e_["name"], "後ろ髪", sp_(e_), False) for e_ in man_["back"]]
-        for c_ in man_.get("back_covers") or []:                 # 後ろ髪のふた（hair.back.covers）: over に書いた房のすぐ上へ
-            nm_ = [n_ for n_, *_ in new_]
-            j_ = nm_.index(c_["over"]) + 1 if c_.get("over") in nm_ else len(new_)
-            new_.insert(j_, (c_["name"], "後ろ髪", sp_(c_), False))
-            if c_.get("over") not in nm_:
-                print("hair: %s の over（%s）は、後ろ髪にありません。後ろ髪のいちばん上に入れました" % (c_["name"], c_.get("over")))
         i_ = names_.index("後ろ髪2")
         spec[i_:i_ + 1] = new_
     if man_.get("front"):
@@ -53,8 +28,6 @@ if os.environ.get("HAIR_LOCKS") and os.path.isfile(os.environ["HAIR_LOCKS"]):
         if man_.get("front_base"):
             new_.append((man_["front_base"]["name"], "頭/前髪", sp_(man_["front_base"]), False))
         new_ += [(e_["name"], "頭/前髪", f_, False) for e_, f_ in zip(man_["front"], fr_)]
-        if man_.get("front_cover"):
-            new_.append((man_["front_cover"]["name"], "頭/前髪", sp_(man_["front_cover"]), False))   # 頭頂のふた（hair.front.top_cover）: 前の髪の房の全部より上
         spec[i_:i_ + 4] = new_                                  # 前髪2・前髪6・前髪7・前髪1 を置き換える
         # 前髪の影は、前髪の毛束（毛先が目より上の束）を全部重ねた形から作り直す
         ba_ = np.zeros((Hh, Ww), np.float32)
@@ -77,7 +50,7 @@ if os.environ.get("HAIR_LOCKS") and os.path.isfile(os.environ["HAIR_LOCKS"]):
                 print("extras: %s を、%s のすぐ下へ移しました" % (e_["name"], e_["under"]))
             elif e_["name"] in names_:
                 print("extras: %s の under（%s）は、モデルにありません（房の名前を確かめます）" % (e_["name"], e_["under"]))
-    for e_ in man_.get("front", []) + man_.get("back", []) + ([man_["back_under"]] if CLUMP_ and man_.get("back_under") else []):
+    for e_ in man_.get("front", []) + man_.get("back", []):
         LOCK_META[e_["name"]] = {"g": e_["g"], "d": e_.get("d", 0), "shared": bool(e_.get("shared")),
                                  "root": [round(ox + S * e_["root"][0], 1), round(oy + S * e_["root"][1], 1)],
                                  "tip": [round(ox + S * e_["tip"][0], 1), round(oy + S * e_["tip"][1], 1)]}
@@ -104,7 +77,7 @@ if os.environ.get("HAIR_LOCKS") and os.path.isfile(os.environ["HAIR_LOCKS"]):
         if ct_.get("sync"):
             LOCK_META[nm_]["sync"] = True
         print("hair_clump_tune: %s %s" % (nm_, {k_: v_ for k_, v_ in LOCK_META[nm_].items() if k_ not in ("d", "shared")}))
-    print("hair %s: front %d back %d" % ("clumps" if CLUMP_ else "locks", len(man_.get("front", [])), len(man_.get("back", []))))
+    print("hair layers: front %d back %d" % (len(man_.get("front", [])), len(man_.get("back", []))))
     # 頭頂の肌を、後頭部の髪の絵で塗る（char.json の head_scalp: true。書かなければ前と同じ）。
     # 上下の回転では、手前の物ほど大きく動くので、下を向くと、前の髪の上の端が頭の肌より下へずれて、頭頂の肌が三日月形にのぞく
     # （帽子の無い、下向きの上限が大きいキャラで、下 25°で見つかった）。前の髪にいつも完全に隠れている所だけを塗るので、正面の見た目は変わらない

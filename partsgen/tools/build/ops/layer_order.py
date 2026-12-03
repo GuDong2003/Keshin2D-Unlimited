@@ -6,7 +6,7 @@
 # ---------- レイヤーの重ね順を、置き直す（char.json の layer_ops の {"op": "layer_order", ...}、前の書き方では layer_order。書かなければ、しない = 前と同じ）
 #   [{"name": 動かすレイヤー, "under": 相手}, {"name": 動かすレイヤー, "over": 相手}, ...]（書いた順に行う。under = 相手のすぐ下、over = 相手のすぐ上）
 #   房の重ね順は、道具が、絵から決める。髪の間を通る硬い物（ヘッドホンのバンドの上に、まん中の前髪の根元が掛かる、など）は、
-#   基準画像の重なりを見て、ここで決める。房の名前は、model.json の hairClumps か、hair/locks/_clumps_front.png で見る（房を作り直すと、番号が変わることがある）
+#   基準画像の重なりを見て、ここで決める。房の名前は、model.json の hairClumps か、char.json の hair.front・back の layers の name で見る（重なりは hair/layers/_layers_overlay.png）
 def op_layer_order(mv_, k_):
     names_ = [n_ for n_, *_ in spec]
     tgt_ = mv_.get("under") or mv_.get("over")

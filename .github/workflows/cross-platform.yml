@@ -17,7 +17,7 @@ jobs:
   viewer:
     name: Viewer on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -63,16 +63,21 @@ jobs:
           echo
           curl -sf -o /dev/null http://127.0.0.1:8790/index.html
           curl -sf -o /dev/null http://127.0.0.1:8790/models/usagi/model.json
+          curl -sf -o /dev/null http://127.0.0.1:8790/models/akuma/model.json
           cat "$RUNNER_TEMP/serve.log"
 
       - name: Drive the viewer in headless Chrome (usagi)
         continue-on-error: true
         run: node partsgen/tools/uicheck.mjs usagi "$RUNNER_TEMP/ui/usagi" 2>&1 | tee "$RUNNER_TEMP/ui_usagi.log"
 
+      - name: Drive the viewer in headless Chrome (akuma)
+        continue-on-error: true
+        run: node partsgen/tools/uicheck.mjs akuma "$RUNNER_TEMP/ui/akuma" 2>&1 | tee "$RUNNER_TEMP/ui_akuma.log"
+
       - name: Essential items
         run: |
           bad=0
-          for m in usagi; do
+          for m in usagi akuma; do
             log="$RUNNER_TEMP/ui_$m.log"
             echo "== $m: $(grep -c '^ok ' "$log") ok / $(grep -c '^NG ' "$log") NG"
             grep '^NG ' "$log" || true

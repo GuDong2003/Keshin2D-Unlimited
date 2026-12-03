@@ -9,7 +9,7 @@ prompts/（このフォルダには無い。chars/<キャラ名>/prompts/ を作
     00f を描かせたときは、その中の「full.png」の段落を足す（00f の上の部分を、比率を変えずに大きく清書させる）。
     usagi の prompt_00.txt は、小物を拡大した見本（items.png）も渡す形（char.json の job_inputs）。小物が小さい全身の絵なら、こちらを手本にする。
   - hair_key.txt は、保存する名前を {OUT}.png と書く（道具が、key_1・key_2 に置き換える）。
-  - 書かなくてよい物: 20〜36（顔のパーツ・表情差分）と 61〜68（キーの形のシート）は、partsgen/tools/codex の共通の指示文が自動で使われる。
+  - 書かなくてよい物: 21〜36（顔のパーツ・表情差分）と 61〜68（キーの形のシート）は、partsgen/tools/codex の共通の指示文が自動で使われる。
     キャラ特有の事情（眼帯、ケモ耳、顔の印など）を書き足すときだけ、同じ番号の prompt_<番号>.txt を置く（そちらが優先される）。
   - 揺れ物・飾り・全身の服と脚（40 以降）の手本は、chars/usagi/prompts/prompt_42〜58（char.json の extras.jobs と組で読む）。
     頭の上の、動物の耳（ケモ耳）の手本は、このフォルダの prompt_example_kemomimi.txt（WORKFLOW.md の「揺れ物」の章の「ケモ耳」）。

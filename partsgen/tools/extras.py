@@ -24,6 +24,18 @@
       ふちの線・帯が、覆いの下まで続く。"fill": [R, G, B] と書くと、その 1 色で塗る。平らな色で塗ると、帯が、覆いのふちの手前で切れて見えた）
   多角形の辺のうち、物の外形をまたぐ辺は、背景（もとの絵で透明な所）か、cover の下に置く（もとの絵の、別の物を拾わないように）。
   多角形は、rootgrid.py（置いた絵と、もとの絵の、外形の端の差の数字と、目盛りつきの絵）で決め、モデルの正面・左右いっぱいで確かめる。
+
+置いたあとの仕上げ（どちらも、書かなければ、しない = 前と同じ。置く → bg_key → patch → root → extend_top の順）:
+  "bg_key": {"rgb": [R, G, B], "near": 22, "far": 55, "despill": true, "largest": true}
+    画像生成が、背景を透明にせず、単色（ref.bg の色など）で返したとき、その色を抜く。色の距離が near 以下は透明、far 以上は不透明、
+    その間はなめらかに。despill: ふちに残る背景の色を、不透明度で割り戻して取る。largest: いちばん大きい塊（と、そのまわり 2 画素）だけ残す。
+  "patch": {"onto": "_orig_53", "boxes": [[x0, y0, x1, y1], …], "where": {…}, "grow": 12, "feather": 3, "gain": 1.2}
+    描かせた絵（置いた絵）を、そのまま使わず、もとの絵（作業フォルダの <onto>_3x.png）の一部だけを、描かせた絵で置き換える。
+    「飾りを取り除いた体」を描かせると、取り除いた物のほかに、文字・柄・すその線が少しずつ変わる。取り除いた物の所だけを置き換えれば、ほかは、もとのまま。
+    置き換える所: boxes（3 倍の絵の画素）の中で、もとの絵の色が where に当たる画素を、grow 画素広げ、feather 画素ぼかし、gain 倍した重み（1 で頭打ち）。
+    where: {"alpha_gt": 128, "rgb_gt": [R, G, B], "rgb_lt": [R, G, B], "minus_gt": [[ch1, ch2, 差], …]}（どれも省略できる。ch は 0 = R・1 = G・2 = B。
+    rgb_gt・rgb_lt で、条件を付けない色は -1・256 と書く）。色の代わりに "poly": [[x, y], …] で、置き換える所を多角形で決めることもできる。
+    不透明度は、もとの絵のまま。
 """
 import sys, os, json
 import numpy as np
@@ -98,6 +110,66 @@ def add_root(res, base, root, work):
         how = "なし"
     print("  root: もとの絵から %d 画素、覆いの下の塗り %d 画素（%s）" % (int((w > 0.5).sum()), int(hid.sum()), how))
     return unpremult(np.clip(out, 0, 255))
+
+
+def bg_key(res, k):
+    """単色の背景を抜く（extras.jobs.<番号>.bg_key。冒頭の説明）。res は RGBA（uint8）"""
+    s = res.astype(np.float32)
+    bg = np.array(k["rgb"], np.float32)
+    near, far = float(k.get("near", 22)), float(k.get("far", 55))
+    dist = np.sqrt(((s[..., :3] - bg) ** 2).sum(2))
+    al = np.clip((dist - near) / (far - near), 0, 1) * (s[..., 3] / 255.0)
+    if k.get("despill", True):
+        ka = al[..., None]                                   # ふちに残る背景の色を、不透明度で割り戻す
+        rgb = np.where(ka > 0.02, (s[..., :3] - bg * (1 - ka)) / np.maximum(ka, 0.02), 0)
+    else:
+        rgb = s[..., :3]
+    out = np.dstack([np.clip(rgb, 0, 255), al * 255])
+    cnt = 1
+    if k.get("largest", True):
+        cnt, lab, st, _ = cv2.connectedComponentsWithStats((al > 0.5).astype(np.uint8))
+        if cnt > 2:                                          # 小さな切れ端を除く（いちばん大きい塊と、そのまわり 2 画素だけ残す）
+            big = 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))
+            out[..., 3] *= cv2.dilate((lab == big).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+    print("  bg_key: 背景の色 %s を抜いた（塊 %d）" % ([int(v) for v in k["rgb"]], max(0, cnt - 1)))
+    return out.astype(np.uint8)
+
+
+def patch(res, p, work):
+    """もとの絵の一部だけを、描かせた絵で置き換える（extras.jobs.<番号>.patch。冒頭の説明）。res は置いた絵（RGBA）"""
+    op = os.path.join(work, p["onto"] + "_3x.png")
+    if not os.path.isfile(op):
+        sys.exit("extras.jobs の patch.onto の絵がありません: " + op)
+    o = np.asarray(Image.open(op).convert("RGBA")).astype(np.float32)
+    H, W = res.shape[:2]
+    if o.shape[:2] != (H, W):
+        sys.exit("extras.jobs の patch.onto の絵の大きさ %s が、置いた絵 %s と違います" % (o.shape[1::-1], (W, H)))
+    n = res.astype(np.float32)
+    m = np.zeros((H, W), np.uint8)
+    if p.get("poly"):
+        cv2.fillPoly(m, [np.int32(np.round(np.array(p["poly"], np.float32)))], 1)
+    else:
+        wh = p.get("where") or {}
+        sel = o[..., 3] > float(wh.get("alpha_gt", 128))
+        for c in range(3):
+            if "rgb_gt" in wh:
+                sel &= o[..., c] > float(wh["rgb_gt"][c])
+            if "rgb_lt" in wh:
+                sel &= o[..., c] < float(wh["rgb_lt"][c])
+        for c1, c2, v in wh.get("minus_gt", []):
+            sel &= o[..., c1] - o[..., c2] > float(v)
+        for x0, y0, x1, y1 in p["boxes"]:
+            m[y0:y1, x0:x1] = sel[y0:y1, x0:x1]
+    g = int(p.get("grow", 12))
+    if g > 0:
+        m = cv2.dilate(m, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * g + 1, 2 * g + 1)))
+    f = float(p.get("feather", 3))
+    w = (cv2.GaussianBlur(m.astype(np.float32), (0, 0), f) if f > 0 else m.astype(np.float32))[..., None]
+    w = np.clip(w * float(p.get("gain", 1.0)), 0, 1)
+    out = o.copy()
+    out[..., :3] = o[..., :3] * (1 - w) + n[..., :3] * w
+    print("  patch: %s の %d 画素を、描かせた絵で置き換えた" % (p["onto"], int((w[..., 0] > 0.5).sum())))
+    return np.clip(out, 0, 255).astype(np.uint8)
 
 
 def register(gen, ref):
@@ -305,6 +377,10 @@ def main():
         sc_net = float(np.hypot(A[0, 0], A[1, 0]))
         placed = cv2.warpAffine(premult(gen), A, (W, H), flags=cv2.INTER_AREA if sc_net < 0.7 else cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
         res = unpremult(np.clip(placed, 0, 255))
+        if JOBS.get(n, {}).get("bg_key"):
+            res = bg_key(res, JOBS[n]["bg_key"])
+        if JOBS.get(n, {}).get("patch"):
+            res = patch(res, JOBS[n]["patch"], work)
         if JOBS.get(n, {}).get("root"):
             res = add_root(res, cmp_base, JOBS[n]["root"], work)
         if JOBS.get(n, {}).get("extend_top"):

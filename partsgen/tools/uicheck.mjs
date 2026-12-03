@@ -9,7 +9,7 @@
 //           好みに合わせる: 動きの好み（まとめボタン・飾りごと）、向きの上限（9 方向のボタンと上限）、母音の口の大きさ、全部もとに戻す →
 //           キャラを作る人向け: 髪の表示、中の項目を全部開いてスライダーを動かす →
 //           OBS 用の URL を作る → スクリプトのエラー・コンソールの警告とエラー・読み込みの失敗が無いか →
-//           Web カメラ（Chrome のテスト用の偽のカメラ。実際のカメラは使わない）を、ボタンと URL（mode=camera）の両方で開く →
+//           Web カメラ（Chrome のテスト用の偽のカメラ。実際のカメラは使わない）を、ボタンと URL（mode=camera）の両方で開く（URL の方は、Chrome を起動し直してから） →
 //           OBS 用の URL を開いて、パネルが出ず、値が渡っているか → モデルを選ぶ欄で、ほかのモデルへ切り替わるか →
 //           外への通信が無いか。終わりに保存値（localStorage）を消す。マイクは押さない。
 // 途中の画面を <出力フォルダ>/ui_*.png に書く。結果は標準出力に 1 行ずつ出す（ok / NG）。
@@ -44,28 +44,33 @@ const port = server.address().port;
 // ---- Chrome を起動して、操作用の接続（CDP）をつなぐ
 const prof = profDir('uicheck');   // 使い回すプロファイル（chromeclose.mjs に経緯）
 // Web カメラの確認は、Chrome のテスト用の偽のカメラで行う（許可の画面を出さない。実際のカメラの映像は使わない）
-const chrome = spawn(CHROME, ['--headless=new', ...CHROME_FLAGS, ...RENDER_FLAGS, '--hide-scrollbars', '--window-size=1300,1000',
-  '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
-  '--remote-debugging-port=0', '--user-data-dir=' + prof, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
-let ws = null, bad = 0, browserWs = '';
+let chrome = null, ws = null, bad = 0, browserWs = '';
 const finish = async (code) => {
   try { if (ws) ws.close(); } catch (e) { /* 閉じられなくてもよい */ }
   server.close();
   // Chrome に自分で終了させ、残っていれば子プロセスごと落とす（プロファイルは使い回すので、消さない。chromeclose.mjs に経緯）
-  await closeChrome(chrome, browserWs);
+  if (chrome) await closeChrome(chrome, browserWs);
   process.exit(code);
 };
-const wsUrl = browserWs = await new Promise((resolve, reject) => {
-  let buf = ''; const t = setTimeout(() => reject(new Error('Chrome が起動しません')), 20000);
-  chrome.stderr.on('data', (d) => { buf += d; const m = buf.match(/DevTools listening on (ws:\/\/\S+)/); if (m) { clearTimeout(t); resolve(m[1]); } });
-}).catch((e) => { console.log('NG ' + e.message); return null; });
-if (!wsUrl) await finish(1);
-const base = wsUrl.replace('ws://', 'http://').replace(/\/devtools\/.*/, '');
-const tabs = await (await fetch(base + '/json')).json();
-ws = new WebSocket(tabs.find((t) => t.type === 'page').webSocketDebuggerUrl);
-await new Promise((r) => { ws.onopen = r; });
+// Chrome を起動して、表のタブへつなぐ。2 回目は、前の Chrome を閉じてから起動し直す（Web カメラの 2 つ目の確かめで使う。下に経緯）
+const launch = async () => {
+  if (chrome) { try { ws.close(); } catch (e) { /* 閉じられなくてもよい */ } await closeChrome(chrome, browserWs); }
+  chrome = spawn(CHROME, ['--headless=new', ...CHROME_FLAGS, ...RENDER_FLAGS, '--hide-scrollbars', '--window-size=1300,1000',
+    '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
+    '--remote-debugging-port=0', '--user-data-dir=' + prof, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const c = chrome;
+  browserWs = await new Promise((resolve, reject) => {
+    let buf = ''; const t = setTimeout(() => reject(new Error('Chrome が起動しません')), 20000);
+    c.stderr.on('data', (d) => { buf += d; const m = buf.match(/DevTools listening on (ws:\/\/\S+)/); if (m) { clearTimeout(t); resolve(m[1]); } });
+  });
+  const base = browserWs.replace('ws://', 'http://').replace(/\/devtools\/.*/, '');
+  const tabs = await (await fetch(base + '/json')).json();
+  ws = new WebSocket(tabs.find((t) => t.type === 'page').webSocketDebuggerUrl);
+  await new Promise((r) => { ws.onopen = r; });
+  ws.onmessage = onMessage;
+};
 let seq = 0; const wait = new Map(); const errors = [], logs = [], reqs = [];
-ws.onmessage = (ev) => {
+const onMessage = (ev) => {
   const m = JSON.parse(ev.data);
   if (m.id && wait.has(m.id)) { wait.get(m.id)(m); wait.delete(m.id); }
   if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
@@ -75,7 +80,8 @@ ws.onmessage = (ev) => {
   if (m.method === 'Network.loadingFailed' && !m.params.canceled) logs.push('読み込みの失敗: ' + m.params.errorText);
   if (m.method === 'Network.requestWillBeSent') reqs.push(m.params.request.url);
 };
-const cdp = (method, params = {}) => new Promise((resolve, reject) => {
+await launch().catch(async (e) => { console.log('NG ' + e.message); await finish(1); });
+const cdp =(method, params = {}) => new Promise((resolve, reject) => {
   const id = ++seq; const t = setTimeout(() => { wait.delete(id); reject(new Error('応答なし: ' + method)); }, 15000);
   wait.set(id, (m) => { clearTimeout(t); m.error ? reject(new Error(m.error.message)) : resolve(m.result); });
   ws.send(JSON.stringify({ id, method, params }));
@@ -288,6 +294,11 @@ try {
   say(/追従中/.test(st) && await camMode() === 'camera' && await ev(`!!${q1('#mirror')}.getClientRects().length`), `「カメラ」を押すと、追従が始まり、鏡写しの切り替えが出る（テスト用の偽のカメラ。表示「${st}」・選ばれている動かし方 ${await camMode()}）`);
   await sleep(1200); await shot('16_camera');
   // URL の mode=camera でも同じか（前は、表示だけ「追従中」になり、動かし方はマウスへ戻っていた）
+  // Chrome を起動し直してから開く。テスト用の偽のカメラは、一度開いて閉じると、2 回に 1 回ほど、Chrome 全体で見えなくなる
+  // （「Requested device not found」。新しいタブでも、15 秒待っても戻らない。ストリームを先に止めても、白いページを挟んでも、
+  //   device-count=1 でも同じ。まっさらな Chrome の 1 回目は、35 回ほど試して一度も落ちなかった。エンジンは、そのとき正しく「開始できませんでした」と出し、マウスへ戻る）
+  await launch();
+  await cdp('Runtime.enable'); await cdp('Page.enable'); await cdp('Network.enable');
   await cdp('Page.navigate', { url: pageUrl('mode=camera') });
   st = await camWait();
   say(/追従中/.test(st) && await camMode() === 'camera', `URL の mode=camera でも、追従が始まる（表示「${st}」・選ばれている動かし方 ${await camMode()}）`);

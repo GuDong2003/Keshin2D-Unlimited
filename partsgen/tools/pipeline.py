@@ -19,7 +19,7 @@
 キャラごとのものは partsgen/chars/<キャラ名>/ に置く:
   char.json   色の条件、目の箱と折れ線、上限などの初期値
   prompts/    Codex への指示文（prompt_<番号>.txt）。無い番号は tools/codex/ の共通の指示文を使う
-              （20〜36 は prompt_<番号>.txt、キーの形のシート 61〜68 は key_eye1・key_eye2・sheet_mouth・key_mouth2）。
+              （21〜36 は prompt_<番号>.txt、キーの形のシート 61〜68 は key_eye1・key_eye2・sheet_mouth・key_mouth2）。
               指示文の中の {OUT} は、その絵の出力の名前（例 65_key_eye1b）に置き換えて渡す
 
 作業フォルダは、既定で %LOCALAPPDATA%\\keshin2d_work\\<キャラ名>（Windows 以外は ~/keshin2d_work/<キャラ名>）。
@@ -36,7 +36,7 @@ ROOT = os.path.dirname(PARTSGEN)            # Keshin2D
 PY = [sys.executable, "-I"]
 sys.path.insert(0, HERE)
 import kenv
-from charfmt import with_defaults
+from charfmt import with_defaults, unknown_keys
 
 # 番号 -> (出力の名前, 入力 {指示文の中での名前: 作業フォルダの絵})
 JOBS = {
@@ -94,7 +94,13 @@ def setup(o):
     else:
         o.work = kenv.char_work(o.char)
     os.makedirs(o.work, exist_ok=True)
-    o.conf = with_defaults(json.load(open(o.cfg, encoding="utf-8")) if os.path.isfile(o.cfg) else {})   # "format": 2 なら初期値を入れる（charfmt.py）
+    raw = json.load(open(o.cfg, encoding="utf-8")) if os.path.isfile(o.cfg) else {}
+    # 知らない項目の名前（つづりのまちがいなど）は、効かないだけで何も言われないので、知らせる（止めない。charfmt.py の unknown_keys）
+    unk = unknown_keys(raw)
+    if unk:
+        print("注意: char.json に、道具が知らない項目があります（書いても効きません。つづりを確かめます。新しい項目なら partsgen/tools/build/char_keys.json に足します）: "
+              + "・".join(unk), flush=True)
+    o.conf = with_defaults(raw)   # "format": 2 なら初期値を入れる（charfmt.py）
     # キャラごとの追加の絵（揺れ物など）。char.json の extras.jobs = {番号: {"out": 名前, "ref": {"name": 指示文の中での名前, "from": もとの絵, "box": 3 倍の絵での範囲（省略で絵の全体）, "pad": 余白の割合, "long": 見本の長辺}}}
     # 見本（もとの絵の、その部分の拡大）を渡して大きく清書させ、place の段階で、見本との対応から元の位置へ置く
     o.extra = (o.conf.get("extras") or {}).get("jobs") or {}

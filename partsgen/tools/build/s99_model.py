@@ -113,10 +113,6 @@ if LOCK_META and CLUMP_:
     MODEL["hairClumps"] = LOCK_META                 # 房ごとの、揺れ方の種類・根元・毛先（エンジンが、この軸に沿って、長さを変えずに曲げる）
 if LOCK_META and CLUMP_:
     CHAR["hair_rigid"] = list(CHAR.get("hair_rigid", [])) + ["前髪下地"]
-if LOCK_META and man_.get("front_cover"):
-    CHAR["hair_rigid"] = list(CHAR.get("hair_rigid", [])) + [man_["front_cover"]["name"]]   # 頭頂のふたは、頭に付けたまま
-if LOCK_META and man_.get("back_covers"):
-    CHAR["hair_rigid"] = list(CHAR.get("hair_rigid", [])) + [c_["name"] for c_ in man_["back_covers"]]   # 後ろ髪のふたも、頭に付けたまま
 if CHAR.get("hair_rigid"):
     MODEL["hairRigid"] = CHAR["hair_rigid"]        # 頭に付けたまま動かす髪のレイヤー名（編み込み・お団子など。揺らすと、ぶらぶらして見える）
 if CHAR.get("hat"):

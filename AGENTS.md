@@ -28,6 +28,7 @@
 - **書き方の版**: `char.json` には `"format": 2` を書く（無いと、道具が止まる）。書かない項目には、Unlimited の初期値（`partsgen/tools/build/format2_defaults.json`。usagi で決めた全身・ふわふわの動き・顔の仕上げ）が入る（`partsgen/tools/charfmt.py`）。もとの Keshin2D の書き方（互換モード）は外した。
 - **新しい動きは、モデルの設定に書いたときだけ効く項目にする。** 書かなければ、前と同じ動き・同じ書き出しになるようにする（usagi が変わらないことを、下の方法で確かめる）。標準にする動きは、確かめてから `format2_defaults.json` に入れる。
 - **キャラに依る名前・値は、道具（`partsgen/tools/`）とエンジン（`js/`）に書かない。** `char.json` にだけ書く。レイヤーの後処理は `layer_ops`（1 つの処理 = `partsgen/tools/build/ops/<種類>.py` の関数 1 つ）、揺れ物は `"preset"`（`partsgen/tools/build/physics_presets.json`）。
+- **`char.json` に新しい項目を足したら、その名前を `partsgen/tools/build/char_keys.json` に足す。** 無い名前は、書き出しのときに「知らない項目」と知らせる（つづりのまちがいに気づくため。止めない）。`tools/check_repo.py` が、道具が読む名前の登録もれと、同梱の 3 つの `char.json` の知らない名前を確かめる。`tune`・`eyeTune`・`bodyY` の中の名前と、`layer_ops` の `op` は、エンジン（`js/presets.js` など）と `build/ops/` から読むので、書かなくてよい。
 - **文字コードと改行**: UTF-8（BOM なし）・LF。`.bat` は英数字だけ・CRLF（cmd.exe が、ほかの文字を読み違える）。`.ps1` は BOM 付き・CRLF。
 - 文書を変えたら、`README.md` と `README.en.md` をそろえる。作り方や確かめ方を変えたら、`partsgen/WORKFLOW.md`・`MASTER_PROMPT.md`・`KNOWHOW.md`・ひな形（`partsgen/chars/_template/`）も直す。
 - コミットは、利用者に頼まれてから行う。
@@ -48,11 +49,13 @@
 | 変えた物 | 確かめること |
 |---|---|
 | どれでも | `python tools/check_repo.py` が全部 ok（JSON・モデルの絵のそろい方・チェックサム・文書のリンク・サーバーの起動。ブラウザは使わない） |
-| ビューア・エンジン（`index.html`・`js/`） | `node partsgen/tools/uicheck.mjs usagi <出力フォルダ>` と `akuma` が全部 ok（40 項目。画面の操作を、ヘッドレスの Chrome で実際に動かす。カメラの無い PC では、カメラの項目だけ落ちる） |
+| ビューア・エンジン（`index.html`・`js/`） | `node partsgen/tools/uicheck.mjs usagi <出力フォルダ>` と `akuma` が全部 ok（40 項目。画面の操作を、ヘッドレスの Chrome で実際に動かす。カメラは Chrome のテスト用の偽のカメラなので、カメラの無い PC でも確かめられる） |
 | エンジンの動き | 変える前とあとで、usagi と akuma の決まった姿勢を撮って、画素で比べる（`partsgen/tools/regress.py shoot <モデル> <出力>` → `compare <前> <あと>`。乱数を使う `demo_*` の 3 枚のほかは、同じになるはず） |
 | 道具（`partsgen/tools/`） | usagi と akuma を、別名で書き出し直して（`pipeline.py model usagi usagi_t`・`pipeline.py model akuma akuma_t`）、`models/<名前>/` と、ファイルごとに比べる（作業フォルダがある PC でだけ、できる。試しの `models/<名前>_t/` と `start_<名前>_t.bat` は、あとで消す）。`pipeline.py calib <名前>` で、基準画像との数字の照らし合わせも見る |
 
 くわしくは `partsgen/WORKFLOW.md` の「回帰テスト」。
+
+上の確かめは、`python tools/release_check.py` で、まとめて順に走らせられる（結果を 1 つの表にする。撮影は 1 つずつ。試しの書き出しは、失敗しても消す）。`--quick` は数秒で終わる物だけ（JS の文法・`check_repo.py`・git の衛生・`calib`）。公開の前は、`--quick` を付けずに全部 ok にする。
 
 ## 見た目の確かめ方
 
@@ -69,6 +72,7 @@
 - **`sim=秒` で撮る絵は、最後の 1 枚を、経過時間 0 で描く。** 表情を切り替えた直後のコマで、口だけが開ききって見える（実際の動きではない）。切り替わりの途中・口パクは、`livecap.mjs` で録る。
 - **GPU で撮った絵と、ソフトウェア描画（`AVATAR_SHOOT_SW=1`）で撮った絵は、ふちの画素が、わずかに違う。** 画素で比べる 2 組は、同じ方式で撮る。
 - **`uicheck.mjs` は、GPU の無い環境では、時間に左右される項目が落ちることがある**（ソフトウェア描画では、コマ数が足りない。「画面が動き続ける」「ためしに顔を振って見せる」など）。GitHub Actions の、push のたびの検査（`ci.yml`）では走らせていない。手で走らせる検査（`cross-platform.yml`。Linux と macOS）では、時間に左右されない項目だけで、合否を決めている。
+- **Chrome のテスト用の偽のカメラは、一度開いて閉じると、2 回に 1 回ほど、その Chrome 全体で見えなくなる**（「Requested device not found」。新しいタブでも、待っても戻らない）。カメラを 2 回開く確かめは、2 回目の前に Chrome を起動し直す（`uicheck.mjs` はそうしてある）。前は「この PC にカメラが無いから落ちる」と読みまちがえていた。
 - **macOS・Linux で確かめてあるのは、ビューアだけ**（上の、手で走らせる検査。画面を出さない Chrome・GPU なし）。キャラを作る道具（`partsgen/`）は、Windows でしか確かめていない。日本語フォントの無い Linux では、パネルの文字が □ になる。
 - **調整した値は、ブラウザに保存され、モデルの初期値より優先される。** 利用者に「直っていない・効かない」と言われたら、撮影用のまっさらな Chrome ではなく、利用者の画面で確かめる（「好みを全部もとに戻す」で、初期値に戻る）。
 - **`pipeline.py model <キャラ> <別名>` は、`start_<別名>.bat` も作る。** 試しの書き出しは、モデルのフォルダと一緒に消す。

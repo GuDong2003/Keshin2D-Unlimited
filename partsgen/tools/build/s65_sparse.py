@@ -3,9 +3,9 @@
 # build2.py が、ほかの段階と同じ名前の場所（globals）で、順に実行する（ここだけで単独には動かない）。
 # もとは build2.py の 1414〜1441 行目（Unlimited のリファクタリングの段階 1 で、書き方を変えずに分けた）
 
-# ---------- 毛束に分けた髪（tools/hairlocks.py の出力。環境変数 HAIR_LOCKS = hair_locks.json）
-# 髪を「毛束 1 つ = レイヤー 1 枚」にしたもの。前髪・横髪・髪の下地・後ろ髪のレイヤーを、毛束のレイヤーに置き換える。
-# 絵は、3 倍の絵の座標での「切り出した絵 + 左上の位置」で持つ（毛束が多いので、1 枚ずつ全体の大きさの絵にはしない）
+# ---------- 重ねる層に分けた髪（hairlayers.py の出力。環境変数 HAIR_LOCKS = hair_locks.json）
+# 前髪・横髪・髪の下地・後ろ髪のレイヤーを、層（房）のレイヤーに置き換える（s80_hair.py）。
+# 絵は、3 倍の絵の座標での「切り出した絵 + 左上の位置」で持つ（層が多いので、1 枚ずつ全体の大きさの絵にはしない）
 class Sparse:
     def __init__(self, path, x, y):
         im = cv2.imread(path, cv2.IMREAD_UNCHANGED).astype(np.float32)

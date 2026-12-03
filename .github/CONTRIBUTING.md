@@ -16,7 +16,7 @@
 送る前に確かめてほしいこと:
 
 - `python tools/check_repo.py` が全項目合格する（ファイルのそろい方・JSON・リンクなどの検査。標準ライブラリだけで動きます）。
-- ビューアやエンジン（`index.html`・`js/`）を変えたら、`node partsgen/tools/uicheck.mjs usagi <出力フォルダ>` が全部 ok になる（カメラの無い PC では、カメラの項目だけ落ちることがあります）（Node.js 22 以上と、Chrome か Edge が要ります）。
+- ビューアやエンジン（`index.html`・`js/`）を変えたら、`node partsgen/tools/uicheck.mjs usagi <出力フォルダ>` が全部 ok になる（Node.js 22 以上と、Chrome か Edge が要ります。カメラは Chrome のテスト用の偽のカメラを使うので、カメラの無い PC でも確かめられます）。
 - エンジンの動きを変えたら、同梱のうさぎの見え方が、ねらった所のほか変わっていないことを、変える前とあとで撮って比べる（`partsgen/tools/regress.py` の `shoot` と `compare`。くわしくは `partsgen/WORKFLOW.md` の「回帰テスト」）。**キャラに依る名前・値は、エンジンと道具に書かず、モデルの設定（`char.json`）に書きます。**
 - `vendor/` の中は変えない（同梱した外部の物。チェックサムと合わなくなります）。
 - 文書を変えたら、`README.md` と `README.en.md` の両方をそろえる。英語が難しければ、日本語だけで送ってもかまいません。
@@ -51,7 +51,7 @@ Please open an issue first for larger changes. Small fixes (typos, documentation
 Before sending:
 
 - `python tools/check_repo.py` passes every check (file layout, JSON, links; standard library only).
-- If you changed the viewer or the engine (`index.html`, `js/`), `node partsgen/tools/uicheck.mjs usagi <output folder>` reports all ok (on a PC without a camera, only the camera item may fail) (needs Node.js 22+ and Chrome or Edge).
+- If you changed the viewer or the engine (`index.html`, `js/`), `node partsgen/tools/uicheck.mjs usagi <output folder>` reports all ok (needs Node.js 22+ and Chrome or Edge; the camera checks use Chrome's fake test camera, so no camera is needed).
 - If you changed how the engine moves things, shoot the bundled usagi before and after and compare them (`shoot` and `compare` in `partsgen/tools/regress.py`). **Character-specific names and values go in the model settings (`char.json`), not in the engine or the tools.**
 - Nothing under `vendor/` is changed (bundled third-party files with checksums).
 - Documentation changes keep `README.md` and `README.en.md` in step. If you cannot write Japanese, English only is fine.

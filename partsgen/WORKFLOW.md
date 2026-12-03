@@ -1,6 +1,6 @@
 # キャラクター画像 1 枚から、動かせるアバターを作る流れ
 
-キャラクターの画像 1 枚から、`js/avatar.js` のエンジンで動かせるモデルを作るまでの、手順の全部を書いてある。
+キャラクターの画像 1 枚から、このリポジトリのエンジン（`js/`）で動かせるモデルを作るまでの、手順の全部を書いてある。
 この流れを、AI のコーディングエージェントに 1 回の指示で進めさせる指示文は `MASTER_PROMPT.md`。人向けの説明（要るもの・準備）は `README.md`。時間の目安は、下の「流れ」の表と、`MASTER_PROMPT.md` の末尾。
 
 - ノウハウ集（確認のしかた・守ること・失敗と直し方）: `KNOWHOW.md`
@@ -52,7 +52,7 @@
 
 ```text
 Keshin2D/                       このリポジトリ
-  index.html, js/avatar.js       ビューアとエンジン
+  index.html, js/avatar.js       ビューアとエンジンの入口（js/ の役割ごとのファイルは README の「フォルダの構成」）
   js/keyshape.js                 キーの形で動く目と口（model.json に keyEye・keyMouth があるモデルだけが使う）
   js/lipsync.js                  マイクの口パク
   models/<モデル名>/              モデル（parts/Lxxx.png と model.json）。同梱は usagi・akuma
@@ -73,7 +73,8 @@ Keshin2D/                       このリポジトリ
       build/s10〜s99_*.py        build2.py の段階ごとのファイル（build2.py が、同じ名前の場所で、番号の順に実行する。単独では動かない）
       build/ops/<名前>.py        レイヤーの後処理（char.json の layer_ops）の 1 つずつ。行う順の決め方は build/s70_layer_ops.py
       build/physics_presets.json 揺れ物の、名前つきの初期値（extras.physics の "preset"）
-      charfmt.py                 char.json の "format": 2 の初期値（build/format2_defaults.json）を入れる。char.json を読む道具が通す
+      charfmt.py                 char.json の "format": 2 の初期値（build/format2_defaults.json）を入れる。char.json を読む道具が通す。
+                                 知らない項目の名前（つづりのまちがい）を拾う（一番上の名前は build/char_keys.json。pipeline.py が知らせる）
       hairlayers.py              髪を重ねる層で作る（hair.<部分>.layers。HD guide・draw・locks から呼ぶ）
       extras.py, extras_refit.py 追加で描かせた絵（揺れ物など）を、もとの絵の中の位置へ置く・形まで合わせ直す
       placecolor.py              追加で描かせた絵を、その物だけにある色の面で、もとの絵に合わせる手置きの値を出す（自動の位置合わせが外れたとき）
@@ -93,7 +94,7 @@ Keshin2D/                       このリポジトリ
       align.py                   描かせた絵が、基準の絵からどれだけずれているかを測る
       mview.py                   モデルのレイヤーを、名前で指定して並べる
       procs.ps1                  撮影の道具が起動した処理が残っていないかを数える（Windows）
-      codex/                     どのキャラでも使う指示文（番号 20〜36、髪の hair_*.txt、キーの形のシート key_eye1・key_eye2・sheet_mouth・key_mouth2）と、指示文の決まり（rules.txt・rules_iris.txt）
+      codex/                     どのキャラでも使う指示文（番号 21〜36、髪の層の hair_layer.txt、キーの形のシート key_eye1・key_eye2・sheet_mouth・key_mouth2）と、指示文の決まり（rules.txt・rules_iris.txt）
     chars/_template/             新しいキャラの出発点（char.json のひな形と、指示文の手本 prompt_example_00.txt・prompt_example_kemomimi.txt）
     chars/<キャラ名>/
       char.json                  そのキャラの値
@@ -216,7 +217,7 @@ Keshin2D/                       このリポジトリ
 
 準備:
 
-- partsgen/chars/_template を partsgen/chars/<キャラ名> として写す（char.json のひな形）。prompts/ は、ひな形には無いので、`chars/<キャラ名>/prompts/` を作って書く。自分で書くのは、番号 00・01・03・03b・04・11（あるキャラは 05・12・13。全身のキャラは 00f）と hair_key.txt。chars/usagi/prompts・chars/akuma/prompts の同じ名前の物を手本に、このキャラの髪型・服・飾りの言葉で書く（手本の髪型・房の数・飾りを、そのまま写さない）。20〜36 と 61〜68 は、共通の指示文が自動で使われるので、書かなくてよい。
+- partsgen/chars/_template を partsgen/chars/<キャラ名> として写す（char.json のひな形）。prompts/ は、ひな形には無いので、`chars/<キャラ名>/prompts/` を作って書く。自分で書くのは、番号 00・01・03・03b・04・11（あるキャラは 05・12・13。全身のキャラは 00f）と hair_key.txt。chars/usagi/prompts・chars/akuma/prompts の同じ名前の物を手本に、このキャラの髪型・服・飾りの言葉で書く（手本の髪型・房の数・飾りを、そのまま写さない）。21〜36 と 61〜68 は、共通の指示文が自動で使われるので、書かなくてよい。
   - **00（元の絵 1 枚 → 正面の基準画像）の手本は、`chars/_template/prompt_example_00.txt`（もとの Keshin2D の `kurage02` の物）。** 小物が小さい全身の絵なら、小物を拡大した見本（`items.png`）も渡す `chars/usagi/prompts/prompt_00.txt` を手本にする（`char.json` の `job_inputs`）。
   - 決まった番号の絵に渡す絵を足す・替えるのは、`char.json` の `"job_inputs": {"00": {"src": "src", "front": "front"}}`（指示文の中での名前: 作業フォルダの絵の名前）。ふつうは使わない（`kurage02` は、先に決めてあった正面の絵を基準にするために使った）。
   - hair_key.txt は、保存する名前を `{OUT}.png` と書く（`HD` が、`key_1`・`key_2` に置き換える）。
@@ -461,7 +462,10 @@ $PYK mouth "$W" "$W/64_mouth_sheet2.png" 3x3 -,omega,wavy,grin,tri,round,smug,po
 - 分けるパーツは切り抜かず、見本を渡して「そのパーツだけ」を大きく清書させる。下に敷く絵（飾りを取った体、垂れを取った帽子）も描かせる。左右で対の物は、片方を描かせて返して使う（extras.jobs の mirror）。
 - **アホ毛（頭に立つ毛）**: 房の髪（今の手順）では、別に 1 枚描かせて、`extras.layers` に `{"name": "アホ毛", "job": 番号, "after": "前髪1", "path": "結び髪", "under": <根元を覆う房の名前>}`、`extras.physics` に `{"id": "ahoge", "label": "アホ毛", "type": "sprout", "layers": ["アホ毛"], "pivot": <根元>, "frame": {"follow": "auto"}}` と書く（「揺れ物」の章の「アホ毛」）。**`physics` に書かずに、名前とパスだけで動かす前のやり方は、房の髪では使わない**（顔を左右に向けると、根元が、生えている所の髪から離れて滑る）。
 - 体の飾り（胸のタイ・リボンなど）を揺らすときは、下に敷く体の見本を「首を除いた体」にする: (1) extras.jobs に `"46": {"out": "46_body_plain", "upscale": true, "ref": {"name": "body", "from": "_orig_46", "box": [x0, y0, x1, y1], "pad": 0.0, "long": 1536}}`（見本のもとを `_orig_46` にする。`box` は、3 倍の絵での体の範囲。省略で絵の全体）、extras.layers に `{"name": "シャツ", "job": "46", "replace": "シャツ", "dump": true}` を書く。(2) PY model を 1 回走らせると、見本のもと（`_orig_46_3x.png`。体のレイヤーだけを、3 倍の絵と同じ大きさで書き出した物）が作業フォルダにでき、「シャツ は置き換えません」と出る（46 の絵が、まだ無いため）。(3) そのあと 46 を描かせて、`PY place <キャラ名> 46` → `PY model`。**体のレイヤーの名前は `シャツ` のままにする**（エンジンが、この名前のレイヤーの形で、服の影を切り抜く）。この 46 の書き方は、もとの Keshin2D の `kurage02` の例（このリポジトリには入っていない）。同梱の `usagi` では、腕と胸のリボンを取った胴を 50（`chars/usagi/prompts/prompt_50.txt`）、胸のリボンを 53 で、別に描かせている（「全身」の章の C）。usagi の 46〜49 は脚の描き足しで、ここの 46 とは別の物。留め具（ブローチ）の下から垂れる物は、留め具も別の絵にして、いちばん上に重ねる。
-- **パーカーの紐を揺らす**（`akuma`。53〜55）: 53 に「紐 2 本だけを取り除いた体」（首元のハトメ = 紐穴は残す）、54 に「画面左の紐 1 本だけ」を描かせ、55 は 54 を、左右のハトメのまん中で返す（`"mirror": {"of": "54", "axis": 1537}`）。54 の見本は、首元から胸までの切り出し（`box` を 2:3 にすると、描かせる絵が 1024 × 1536 にぴったり入り、`place` が `[900 / 1536, x0, y0]` で決まる）。揺れ物は `type: "pendulum"`・`attach: "body"`・`pivot` はハトメの中心（その紐の箱の中の割合）。**53 は、描かせた絵をそのまま使わず、もとの体（`_orig_53_3x.png`）の、紐の所（紐を太らせた範囲）だけを、描かせた絵で置き換えた**（描かせた体は、文字・柄・すその線が少しずつ変わる。紐の下は、紐を太らせた範囲の外まで変わらない）。紐の付け根は、ハトメの中心に合わせて、数画素ずらした。
+- **パーカーの紐を揺らす**（`akuma`。53〜55）: 53 に「紐 2 本だけを取り除いた体」（首元のハトメ = 紐穴は残す）、54 に「画面左の紐 1 本だけ」を描かせ、55 は 54 を、左右のハトメのまん中で返す（`"mirror": {"of": "54", "axis": 1537}`）。54 の見本は、首元から胸までの切り出し（`box` を 2:3 にすると、描かせる絵が 1024 × 1536 にぴったり入り、`place` が `[900 / 1536, x0, y0]` で決まる）。揺れ物は `type: "pendulum"`・`attach: "body"`・`pivot` はハトメの中心（その紐の箱の中の割合）。**53 は、描かせた絵をそのまま使わず、もとの体（`_orig_53_3x.png`）の、紐の所（紐を太らせた範囲）だけを、描かせた絵で置き換える**（`extras.jobs.53.patch`。描かせた体は、文字・柄・すその線が少しずつ変わる。紐の下は、紐を太らせた範囲の外まで変わらない）。54 は、画像生成が背景を透明にせず、見本の背景の緑で返したので、`extras.jobs.54.bg_key` で抜く。紐の付け根は、ハトメの中心に合わせて、`place` の左を 6 画素ずらした（1100 → 1094）。前は、この 2 つを作業フォルダの手書きのスクリプトで行っていて、`PY place` をやり直すと消えた。今は `PY place akuma 53 54 55` だけで、前とファイルごとに同じ絵になる。
+- **置いたあとの仕上げ**（`extras.jobs.<番号>` に書く。書かなければ、しない = 前と同じ。くわしくは `partsgen/tools/extras.py` の冒頭）:
+  - `"bg_key": {"rgb": [R, G, B], "near": 22, "far": 55}`: 画像生成が、背景を透明にせず、単色で返したとき、その色を抜く（色の距離が `near` 以下は透明・`far` 以上は不透明。ふちに残る背景の色は割り戻す。いちばん大きい塊だけ残す。`"despill": false`・`"largest": false` で、それぞれ止める）。
+  - `"patch": {"onto": "_orig_<番号>", "boxes": [[x0, y0, x1, y1], …], "where": {…}, "grow": 12, "feather": 3, "gain": 1.2}`: 描かせた絵を、そのまま使わず、もとの絵の一部（`boxes` の中で、もとの絵の色が `where` に当たる所。`grow` 画素広げ、`feather` 画素ぼかす）だけを置き換える。`where` は `{"alpha_gt": 128, "rgb_gt": [R, G, B], "rgb_lt": [R, G, B], "minus_gt": [[ch1, ch2, 差], …]}`（条件を付けない色は -1・256）。色の代わりに `"poly"` で多角形にもできる。`akuma` の 53 の値が例（金色の紐: R > 170・G > 120・B < 170・R − B > 60）。
 - PY draw → `PY place <キャラ名> <番号>…` → _check/p_<番号>.png で位置を見る（合わなければ extras.jobs.<番号>.place で置く）→ extras.layers・extras.physics を書く → PY model → PY audit。
 - 止めた絵で確かめる（regress.py shoot の --poses。どれにも `yaw=0` などの向きの指定を付ける）: 正面、physPhi=±0.25（下から元の飾りがのぞかないか、付け根が離れないか）、かしげ（鎖が真下へ垂れるか）、動きの途中のコマ（mode=demo&sim=3.0〜3.3）。
 - 揺れの大きさ・速さは、止まる所 2 で、ユーザーに、画面の「好みに合わせる」→「飾りごとに決める」（大きさ）か、「キャラを作る人向け」→「揺れ物」（大きさ・速さ・止まりやすさ）で、好みに直してもらう。**ただし、渡す前に、実際の時間で録って、揺れの回数と、止まるまでの秒を数える**（段階 7 の `livecap.mjs … --probe` と `physstat.py`）。数えずに渡したアホ毛は、「薄い板・薄い紙のように、ぺらぺらしている」と言われた（`chiwa`。根元 ±7〜12°に対し、先だけが最大 ±29°で、1 秒たっても ±14°で揺れていた）。
@@ -591,7 +595,7 @@ $PYK mouth "$W" "$W/64_mouth_sheet2.png" 3x3 -,omega,wavy,grin,tri,round,smug,po
 - **根元**: 前髪は、つむじへ向かって細くすぼまる。後ろ髪は、上の端をぼかして消してある（後頭部の下にもぐりこむ所）。
 - **後ろ髪は単純**: 後頭部（丸いふた）、まん中の大きな面 1、左右の長い面 1 ずつ、いちばん外の細い長い房 1 ずつ。
 
-### エンジンの動き（自動で適用される。`js/avatar.js` の「房」）
+### エンジンの動き（自動で適用される。`js/hair.js` の「房」）
 
 - 房は、根元から毛先への軸に沿って、**長さを変えずに曲げる**。軸の根元側 3 割（後ろ髪は 1 割強）は頭に付いたまま、そこから先がしなる（`tt^1.55` + `tt^2.3`。根元で折れない）。
 - 房専用の、幅広でなめらかな奥行きの殻（`SHELL.clumpFront` / `clumpBack`）と、コシのあるばね（`CLUMP_SWAY`。減衰比 0.27 前後）。顔の横の房は、顔の側へは少ししか入らない。房ごとに、速さ・止まりやすさ・大きさを少しずつ変える（`tune.strand`）。
@@ -957,7 +961,7 @@ $PYK mouth "$W" "$W/64_mouth_sheet2.png" 3x3 -,omega,wavy,grin,tri,round,smug,po
   "pins": {"髪飾り": {"follow": "auto"}},
                                   髪に留めた飾りの本体（花など、揺らさない絵）を、留めている房に付いた固い板にする。anchor: 付いている点（そのレイヤーの箱の中の割合。省略で、まん中）。
                                   follow: 房の名前か "auto"（その点を覆う、いちばん上の前の髪の房）。同じ飾りのリボン・鎖は、physics に "frame": {"pin": "髪飾り"} と書いて、同じ板に乗せる
-  "physics": [                    揺れ方（エンジンへそのまま渡る。項目の説明は js/avatar.js の「揺れ物」）。
+  "physics": [                    揺れ方（エンジンへそのまま渡る。項目の説明は js/physics.js の「揺れ物」）。
                                   label は、画面（「飾りごとに決める」「揺れ物」）に、そのまま出る名前。使う人が読んで分かる言葉で書く（「髪飾りのリボン」など）
     {"id": "hat", "label": "傘", "type": "jelly", "attach": "hat", "layers": ["帽子"], "pivot": [0.5, 0.7], "pulse": 1},
     {"id": "hatDrapeR", "label": "傘の垂れ", "type": "cloth", "attach": "hat", "parent": "hat", "layers": ["帽子垂れR"], "pivot": [0.8, 0.12]},
@@ -1130,10 +1134,12 @@ $PYK mouth "$W" "$W/64_mouth_sheet2.png" 3x3 -,omega,wavy,grin,tri,round,smug,po
 
 ## デモ（ダイジェスト）
 
-- 画面の「おまかせ」（URL では `mode=demo`）は、約 14 秒のダイジェスト台本（`js/avatar.js` の `ACT`）をくり返す。あいさつ・左右振り向きとかしげ（髪や傘の揺れ）・主要表情・ウインク・うなずき・首振りをテンポよく見せる。エンジンはキャラを知らないので、どのキャラでも同じ台本が動く。
+- 画面の「おまかせ」（URL では `mode=demo`）は、約 14 秒のダイジェスト台本（`js/input.js` の `ACT`）をくり返す。あいさつ・左右振り向きとかしげ（髪や傘の揺れ）・主要表情・ウインク・うなずき・首振りをテンポよく見せる。エンジンはキャラを知らないので、どのキャラでも同じ台本が動く。
 - 確かめる絵: `hair=1&zoom=1.35&cx=1500&cy=880&mode=demo&sim=秒`。各行の時刻は、`ACT` の `d`（前の行から）と `a`（前のせりふが終わってから）を足していく。
 
 ## Unlimited の書き方（`"format": 2`）
+
+**書きまちがいの知らせ**: `pipeline.py` は、`char.json` に、道具が知らない項目の名前があると、「注意: char.json に、道具が知らない項目があります」と、近い名前（もしかして …）を出す（止めない。書いても効かない名前なので、つづりを確かめる）。一番上の名前は `partsgen/tools/build/char_keys.json`、`tune`・`eyeTune`・`bodyY` の中の名前はエンジン（`js/presets.js` の `TUNE`・`EYE_TUNE`、`js/` の `bodyY` の読み方）、`layer_ops` の `op` は `partsgen/tools/build/ops/` のファイル名で決まる。道具に新しい項目を足したら、`char_keys.json` にも足す（`tools/check_repo.py` が、登録もれを NG にする）。`_` で始まる名前と `note` は、説明の項目として見ない。
 
 `char.json` に `"format": 2` と書くと、書かなかった項目に、`partsgen/tools/build/format2_defaults.json` の初期値が入る（Unlimited のリファクタリングの段階 3）。値は usagi で決めた物: 体の上下（`bodyY`）・頭の追いかけ方（`headSpring`）・首かしげ（`mouseRoll`）・腰と脚（`hipLean`・`hipStatic`・`legCurve`）・体のひねり（`bodyTurn3d`）・カメラの口（`camMouth`）・下まつげの出し方（`keyEyeUnderFade`）・髪の回り込み（`hairWrap`）・瞳の動き（`eyeTune`）・口のキーの歯消しと明るさ（`key_mouth_no_teeth`・`key_mouth_lighten`）・瞳の光（`iris_hl_split`）・不透明の扱い（`alpha_full`）・**表情のセット**（12 個の表情 `expr`・`exprHide`、おまかせの代わりの表情 `exprAlt`、斜線の無い赤面 `blush_lines: false`）・目のキーのごみ消し（`key_eye_clean`）・白目のふちをなじませる処理（`sclera_soft_default`。`layer_ops` に `sclera_soft` を書かなくても行う）・カメラのときの、両目そろったぷるん（`puruCamSync`。`akuma` で確かめてから入れた）・片目の見本の大きさ（`eyec_ref_scale` 1.4）・前の土台の、おでこへのぞく所を抜く処理（`hair_base_clip_gaps`）・瞳を上下のまぶたにくっつける処理（`iris_fit_lid`）。
 
@@ -1305,6 +1311,24 @@ $PYK mouth "$W" "$W/64_mouth_sheet2.png" 3x3 -,omega,wavy,grin,tri,round,smug,po
 - **揺れ物の揺れを数える**: `livecap.mjs` に `--probe` を付けると、絵と一緒に、頭の向きと、揺れ物の振れ角（根元・先・上下のはずみ）が `probe.json` に録れる（1 秒に約 60 回）。`./.venv/Scripts/python.exe -I partsgen/tools/ref/physstat.py <出力フォルダ> [揺れ物の id] [--tol 度] [--trace 開始秒 終了秒 [何個おき]]` で、台本の動きごとに、根元と先の山の数と大きさ、止まるまでの秒が出る（`--trace` は、時間順の値と、固い板の伸び縮み・回り）。**原因の切り分けにも使う**（`chiwa` のアホ毛: 絵では「下を向くと、輪が平たくつぶれる」ように見えたが、数字では、高さの縮みは 6% で、まわりの髪がせり上がって、そう見えていた。大きかったのは、先の振れ角が、根元の 2〜3 倍で、1 秒たっても止まらないことだった）。
 
 ## 回帰テスト（エンジンや道具を変えたとき）
+
+**まとめて走らせる**: `python tools/release_check.py`（Windows では `./.venv/Scripts/python.exe -I tools/release_check.py`）が、下の確かめを順に走らせ、1 つの表にまとめる。
+
+| 段 | 中身 | `--quick` |
+|---|---|---|
+| 1 | JS の文法（`node --check`。GitHub Actions と同じ範囲） | ○ |
+| 2 | `tools/check_repo.py` | ○ |
+| 3 | git の衛生（`.gitignore` に当たるファイルが追跡されていない・追跡しているファイルに手元のパスが無い） | ○ |
+| 4 | `PY calib`（FIX が 0。WARN が、記録した数より増えていない） | ○ |
+| 5 | 別名（`<モデル>_rc`）で書き出し直して、`models/<モデル>/` とファイルごとに比べる。`model.json` がちがえば、ちがう項目を出す。試しの物は、失敗しても消す |  |
+| 6 | 64 姿勢を撮って、基準と画素で比べる（`demo_*` は除く）。基準が無ければ、撮って記録するだけ。エンジンの見た目をわざと変えたら `--rebase` で撮り直す |  |
+| 7 | `uicheck.mjs`（画面の操作） |  |
+| 8 | 撮影の処理が残っていないか（`procs.ps1`） |  |
+
+- `--models usagi,akuma`（標準）で、確かめるモデルを選ぶ。4〜6 は、作業フォルダがあるモデルだけ（無ければ「飛ばし」）。
+- 記録（WARN の数・64 姿勢の基準・各段の出力・ちがいを並べた絵）は、作業フォルダの `_release_check/` に置く。
+- 撮影の前に、ほかの撮影が走っていれば、撮影の段は飛ばして NG にする（2 つ同時に走らせない）。
+- 1 つずつ手で走らせるときは、下のとおり。
 
 ```bash
 R="./.venv/Scripts/python.exe -I partsgen/tools/regress.py"

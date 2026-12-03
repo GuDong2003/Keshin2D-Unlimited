@@ -14,12 +14,12 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/usagi.jpg" width="640" alt="同梱のうさぎの、表情と向き">
+  <img src="docs/images/keyvisual.jpg" width="800" alt="Keshin2D Unlimited ver1 と、同梱のあくまとうさぎ">
 </p>
 
 パーツに分けた絵を WebGL2 でメッシュ変形して、顔の向き・視線・まばたき・表情・口・髪と飾りの揺れを、毎フレーム描きます。専用のモデリングソフトは要りません。動かすのに要るのは、Python とブラウザだけです。
 
-Keshin2D Unlimited は、ろてじんさんの [Keshin2D](https://github.com/rotejin/Keshin2D)（MIT License）をもとに、全身のモデル・ふわふわの動き・顔の仕上げを標準にした版です。同梱の「うさぎ」は、作者の絵 1 枚から、このリポジトリの道具と手順で作った、全身のモデルです。
+Keshin2D Unlimited は、ろてじんさんの [Keshin2D](https://github.com/rotejin/Keshin2D)（MIT License）をもとに、全身のモデル・ふわふわの動き・顔の仕上げを標準にした版です。同梱の「うさぎ」と「あくま」は、作者の絵 1 枚ずつから、このリポジトリの道具と手順で作った、全身のモデルです。
 
 ## 必要なもの
 
@@ -47,7 +47,7 @@ Keshin2D Unlimited は、ろてじんさんの [Keshin2D](https://github.com/rot
 ブラウザが開いて、うさぎ（`usagi`）が表示されます。Google Chrome があれば Chrome、無ければ既定のブラウザで開きます。
 開いた窓（黒い画面）が、表示用の小さなサーバーです。止めるときは、その窓で Ctrl+C を押すか、窓を閉じます。
 
-- **モデルの切り替え**: 自分で作ったモデルがあれば、パネルのいちばん上の欄で選びます。最初からそのモデルで開くときは `start.bat --model <名前>`（`./start.sh --model <名前>`）。
+- **モデルの切り替え**: パネルのいちばん上の欄で、同梱のうさぎ・あくまや、自分で作ったモデルを切り替えられます。最初から別のモデルで開くときは `start.bat --model <名前>`（`./start.sh --model <名前>`）。
 - 番号 8770 のポートを使います。使われていれば、空いている番号を探します（最大 20 個先まで）。`--port 番号` でも指定できます。
 - `index.html` をダブルクリックして直接開くと、動きません（ブラウザが、ファイルからの読み込みを止めるため）。必ず上の方法で開いてください。
 
@@ -57,7 +57,7 @@ Keshin2D Unlimited は、ろてじんさんの [Keshin2D](https://github.com/rot
 
 - **動かし方は 3 つ**: マウス（カーソルの方を向く）・Web カメラ（顔の動きに合わせる）・おまかせ（ひとり芝居）
 - **表情**（エンジンには 22 個。キャラごとに使う物を選びます。うさぎは 12 個）と、マイクの口パク（声の母音で、口の形も変わります）
-- **全身とふわふわの動き**: 体の上下の弾み・腰と脚・体のひねり。髪・うさ耳・スカート・ペチコート・腕・リボンの揺れを、好みの強さに調整できます
+- **全身とふわふわの動き**: 体の上下の弾み・腰と脚・体のひねり。髪・うさ耳・スカート・ペチコート・腕・リボン（あくまは、羽・しっぽ・パーカーの紐）の揺れを、好みの強さに調整できます
 - **OBS** のブラウザソースに、透過で出せます
 - **絵 1 枚から、新しいキャラを作れます**（画像生成と、同梱の道具で。[自分のキャラクターを作る](#自分のキャラクターを作る)）
 - カメラの映像・マイクの音は、ブラウザの中だけで処理します。外へは送りません
@@ -70,7 +70,11 @@ Keshin2D Unlimited は、ろてじんさんの [Keshin2D](https://github.com/rot
 - 設定（`char.json`）・画像生成への指示文（`prompts/`）・元の絵（`src.png`）: `partsgen/chars/usagi/`（新しいキャラを作るときの手本）
 - うさぎの絵の利用条件は、プログラムの MIT とは別です（[ライセンス](#ライセンス)）。
 
-**あくま（`akuma`）** — 全身のモデル。羽としっぽが揺れ、口を開けると、小さなキバが 1 本のぞきます。目の高さ・閉じた目の位置・口の大きさ・二重の線は、書き出しのとき、元の絵に合わせて自動で決めています（`char.json` の `"auto_calib": true`）。
+**あくま（`akuma`）** — 全身のモデル。羽・しっぽ・パーカーの紐が揺れ、口を開けると、小さなキバが 1 本のぞきます。目の高さ・閉じた目の位置・口の大きさ・二重の線は、書き出しのとき、元の絵に合わせて自動で決めています（`char.json` の `"auto_calib": true`）。
+
+<p align="center">
+  <img src="docs/images/akuma.jpg" width="640" alt="同梱のあくまの、表情と向き">
+</p>
 
 - モデル: `models/akuma/`
 - 設定・指示文・元の絵: `partsgen/chars/akuma/`（脚を描き足した全身のキャラ・自動の合わせの手本）
@@ -84,7 +88,7 @@ Keshin2D Unlimited は、ろてじんさんの [Keshin2D](https://github.com/rot
 
 | 操作 | 内容 |
 |---|---|
-| モデル | いちばん上の欄で、モデルを切り替えます（同梱のうさぎと、自分で作ったモデル。1 体だけのときは、名前が出ます） |
+| モデル | いちばん上の欄で、モデルを切り替えます（同梱のうさぎ・あくまと、自分で作ったモデル。1 体だけのときは、名前が出ます） |
 | 動かし方 | マウス（カーソルの方を向く）・カメラ（Web カメラで、顔の動きに合わせる）・おまかせ（約 14 秒のひとり芝居を、くり返す）。「マウス」を押すと、表情も通常に戻ります |
 | マイクで口パク | 声に合わせて口を動かします。声の母音（あいうえお）で口の形も変わります。右に、音の大きさが出ます |
 | 口パクデモ | 音を出さずに、話している口を見せます |
@@ -94,8 +98,6 @@ Keshin2D Unlimited は、ろてじんさんの [Keshin2D](https://github.com/rot
 | 隠す | 操作パネルを隠します（H キーでも切り替え）。隠したあとは、マウスを動かすと、左上に、パネルを出すボタン（☰）が出ます |
 
 **好みに合わせる**（押すと開きます）
-
-![好みに合わせる](docs/images/viewer_prefs.jpg)
 
 | 項目 | 内容 |
 |---|---|
@@ -190,48 +192,12 @@ http://127.0.0.1:8770/index.html?model=usagi&ui=0&bg=transparent
 | `models/index.json` | パネルの「モデルを選ぶ欄」に出すモデルの一覧（`tools/serve.py` で開くと、自分で作ったモデルも自動で足されます） |
 | `tools/serve.py` | 表示用のサーバー（`start.bat`・`start.sh` が使う） |
 | `tools/check_repo.py` | リポジトリの中身が、そろっているかの検査 |
+| `tools/release_check.py` | 公開の前の確かめを、まとめて順に走らせる（`--quick` は数秒。全部は、キャラの作業フォルダのある PC で） |
 | `vendor/mediapipe/` | Web カメラの顔の追跡（MediaPipe Tasks Vision 0.10.14 と Face Landmarker のモデル。`SHASUMS256.txt` に、取ってきたときのチェックサム） |
-| `partsgen/` | 新しいキャラを作る道具と手順書。`partsgen/chars/` に、ひな形（`_template`）と、うさぎの設定・指示文・元の絵 |
+| `partsgen/` | 新しいキャラを作る道具と手順書。`partsgen/chars/` に、ひな形（`_template`）と、うさぎ・あくまの設定・指示文・元の絵 |
 | `docs/images/` | この説明に使っている絵 |
 
 サーバーを使わずに、ファイルを置くだけの場所（GitHub Pages など）でも動きます。その場合、モデルを選ぶ欄に出るのは、`models/index.json` に書いたモデルです。
-
-## 困ったときは
-
-### ZIP から起動すると Windows の警告が出る
-
-インターネットから入手したファイルなので、`start.bat` を開くときに、「Windows によって PC が保護されました」などの警告が出ることがあります。ZIP を展開する前に、ZIP を右クリック → **プロパティ** → 下にある **許可する** にチェック → **OK** としてから展開すると、この警告は出なくなります。
-
-### 「Python 3.8 or later was not found.」と出る
-
-Python が入っていないか、古い版です。<https://www.python.org/downloads/> から入れて、もう一度 `start.bat` を開いてください。
-
-### 何も表示されない・「画像を読み込み中…」のまま
-
-- `index.html` を直接開いていないかを確かめてください（アドレスが `file:///` で始まっていたら、直接開いています）。`start.bat`・`start.sh`・`python tools/serve.py` で開きます。
-- 黒い画面（サーバー）を閉じると、表示できなくなります。開いたままにしてください。
-- パネルの「動かし方」の下に「WebGL2 が使えません」と出たら、ブラウザが対応していません。Google Chrome か Microsoft Edge で開いてください。
-
-### カメラで動かない
-
-「カメラ」を押すと、ブラウザが、カメラを使う許可を求めます。許可しなかったときは、アドレスバーの左のアイコンから、カメラを許可し直してください。パネルの「動かし方」の下に「カメラを開始できませんでした」と出たときは、ほかのアプリがカメラを使っていないかも確かめてください。
-
-### マイクで口が動かない
-
-「マイクで口パク」を入れると、ブラウザが、マイクを使う許可を求めます。右の棒（音の大きさ）が動いているのに、口の動きが小さいときは、「好みに合わせる」→「マイクの口パク」で、大きさを上げます。口の形が声と合わないときは、同じ所の「声を覚えさせる」を使います。
-
-### 動きがおかしくなった・調整を元に戻したい
-
-「好みに合わせる」のいちばん下の「好みを全部もとに戻す」で、そのキャラの初期値に戻ります。位置と大きさは、画面をダブルクリックすると戻ります。
-
-### 作ったモデルが、欄に出ない
-
-- `models/<名前>/model.json` があるかを確かめてください。
-- `start.bat`・`start.sh`・`python tools/serve.py` で開いていれば、自動で出ます。ファイルを置くだけの場所（GitHub Pages など）では、`models/index.json` に、名前を 1 行足します。
-
-### Linux で、パネルの文字が □ になる
-
-日本語のフォントが入っていません。Noto Sans CJK などの日本語フォントを入れてください（Ubuntu・Debian なら `sudo apt install fonts-noto-cjk`）。絵と動きには、影響しません。
 
 ## 新しい版にする
 
@@ -243,22 +209,11 @@ Python が入っていないか、古い版です。<https://www.python.org/down
 
 ## 質問・不具合の報告
 
-[Issue](https://github.com/sa2kiryo/Keshin2D-Unlimited/issues/new/choose) から、テンプレートを選んで書いてください。書いてほしいことは [SUPPORT.md](.github/SUPPORT.md) にあります。脆弱性は公開の Issue に書かず、[SECURITY.md](.github/SECURITY.md) の方法で報告してください。
+[Issue](https://github.com/sa2kiryo/Keshin2D-Unlimited/issues/new/choose) から、テンプレートを選んで書いてください。うまく動かないときの直し方と、書いてほしいことは、[SUPPORT.md](.github/SUPPORT.md) にあります。脆弱性は公開の Issue に書かず、[SECURITY.md](.github/SECURITY.md) の方法で報告してください。
 
 そのほかの作者への連絡は、<https://unlimited.prompton.io/> か、X（[@kakowara24](https://x.com/kakowara24)）へどうぞ。
 
 もとにした Keshin2D の作者は、ろてじんさん（[rotejin/Keshin2D](https://github.com/rotejin/Keshin2D)）です。Keshin2D Unlimited についての質問は、ろてじんさんではなく、こちらへお願いします。
-
-## プライバシー
-
-- **Web カメラ**: 顔の追跡に MediaPipe（Google）を使います。同梱してあるので（`vendor/mediapipe/`）、インターネットにつながっていなくても使えます。カメラの映像は、ブラウザの中だけで使い、録画も送信もしません。
-- **マイク**: ブラウザの中で、音の大きさと母音を調べるだけです。録音も送信もしません。
-- ビューアは、外へ通信しません。調整した値と配置は、手元のブラウザに保存します。
-
-## 分かっている課題
-
-- Web カメラの追跡と、マイクの口パクは、テスト用の映像と音で動くことまでは確かめています。実際の顔と声での当たり具合は、まだ十分に確かめていません。
-- `"format": 2` の初期値（体の上下の弾みなど）は、全身のうさぎで決めた値です。胸から上だけのキャラでは、まだ確かめていません。
 
 ## 名前について
 
@@ -266,7 +221,7 @@ Python が入っていないか、古い版です。<https://www.python.org/down
 
 ## ライセンス
 
-- プログラム（`js/`・`tools/`・`partsgen/` ほか）は [MIT License](LICENSE) です（もとにした Keshin2D の著作権表示「ろてじん」を残し、Kakko の著作権表示を足しています）。`vendor/mediapipe/` に同梱した MediaPipe だけは、Apache License 2.0 です。
+- プログラム（`js/`・`tools/`・`partsgen/` ほか）は [MIT License](LICENSE) です（もとにした Keshin2D の著作権表示「ろてじん」を残し、Kakko の著作権表示を足しています）。Apache License 2.0 の物が 2 つあります: `vendor/mediapipe/` に同梱した MediaPipe と、PuruPuru PNGTuber の式と定数を書き直して使った所（`js/sway.js` の瞳のぷるん・`js/input.js` のまばたきの時間）。
 - **うさぎとあくまの絵**（`models/usagi/`・`models/akuma/` の絵、`partsgen/chars/usagi/src.png`・`partsgen/chars/akuma/src.png`、`docs/images/` の絵）は、Kakko の作品で、プログラムの MIT とは別の条件です（2 体とも同じ。下の「[うさぎとあくまの絵の利用条件](#うさぎとあくまの絵の利用条件)」）。
 - 使わせてもらっている物と、そのライセンス: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 

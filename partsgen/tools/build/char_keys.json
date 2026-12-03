@@ -1,0 +1,34 @@
+{
+ "_comment": [
+  "char.json の、一番上の項目の名前の一覧（道具とエンジンが読む物）。ここに無い名前は、書き出しのときに知らせる（止めない。pipeline.py）。",
+  "道具・エンジンに、char.json の新しい項目を足したら、ここにも足す（tools/check_repo.py が、道具が CHAR.get(\"…\") などで読む名前の登録もれと、",
+  "同梱の usagi・akuma・_template の char.json の知らない名前を確かめる）。",
+  "中の項目（tune・eyeTune・bodyY）の名前と、layer_ops の op の名前は、ここに書かない。エンジン（js/presets.js の TUNE・EYE_TUNE、js/ の bodyY の読み方）と、",
+  "道具（build/ops/ のファイル名）から読む（partsgen/tools/charfmt.py の known_keys）。",
+  "_ で始まる名前と note は、説明のための項目（知らせない）。hat_shift・ornament_shift・tears_shift・sweat_shift は、道具が名前を組み立てて読む。"
+ ],
+ "top": [
+  "alpha_full", "auto_calib", "bang_shadow", "base_face_box", "blush_lines", "body_ymax",
+  "bodyTurn3d", "bodyY", "brow_hue", "brow_scale", "browAmp", "browTint",
+  "build", "camMouth", "diffAttach", "ear_dark", "ear_scale", "ear_ymax",
+  "expr", "exprAlt", "exprHide", "extras", "eye", "eye_fill_holes",
+  "eye_frame", "eye_line_smin", "eye_marks", "eye_open_simple", "eyec_ref_scale", "eyec_ref_shift",
+  "eyeL", "eyeLineClip", "eyeR", "eyeTune", "feature_grow", "format",
+  "hair", "hair_base_clip_gaps", "hair_base_grow", "hair_clump_tune", "hair_locks",
+  "hair_rigid", "hair_soft_edge", "hairWrap", "hat", "hat_shift", "hatDome",
+  "head_dark_fix", "head_fit_jaw", "head_fit_pad", "head_scalp", "head_tone", "head_tone_gain",
+  "headSpring", "hipLean", "hipStatic", "hl_follow", "iris_circle", "iris_dark_hue",
+  "iris_dy", "iris_fit_lid", "iris_hl_split", "iris_hue", "iris_mirror", "iris_rim_hue",
+  "iris_rim_top", "iris_scale", "iris_vmin", "job_inputs", "key_eye_adjust", "key_eye_clean",
+  "key_eye_crease_tint", "key_eye_dy", "key_eye_rest", "key_eye_scale", "key_eye_slope", "key_eye_trim",
+  "key_mouth_alias", "key_mouth_lighten", "key_mouth_no_teeth", "key_mouth_scale", "keyEyeCreaseFollow", "keyEyeCreaseSmooth",
+  "keyEyeUnderFade", "keyMouthShapes", "lash_iris_bits", "lash_keep_inner", "lash_solid", "lashOver",
+  "layer_ops", "legCurve", "legIK", "lidShadow", "lip", "mouseRoll",
+  "mouth_smooth", "mouthKeySharp", "mouthShapes", "neck_back", "neck_clean", "neck_fit",
+  "neck_grow", "neck_line_black", "neck_line_lum", "noseAxis", "ornament_shift", "pad_top",
+  "params", "physics_tune", "pin_eyes", "pin_frames", "pin_split", "pinAttach",
+  "puruCamSync", "sclera_soft_default", "shade", "skin_rg_min", "skin_rmin", "skip_hair_diff",
+  "src_face_box", "sweat_shift", "talkDemo", "tears_shift", "tone_bmin", "tone_head_gmin",
+  "tone_head_white", "tone_rg_min", "tone_rmin", "tune", "view"
+ ]
+}

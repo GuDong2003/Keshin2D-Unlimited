@@ -213,7 +213,6 @@ def main():
     base = Image.open(cfg['base']).convert('RGBA')
     baseA = np.asarray(base).astype(np.float32)
     bg = cfg.get('ref_bg', [157, 184, 160])
-    HR, BY = float(cfg['head_r']), float(cfg['bangs_tip_y'])
     man = {}
     placed = {}                                                  # 名前 → (RGBA float, x, y, root, tip)
     sheet_rows = {}
@@ -336,24 +335,15 @@ def main():
             ent = {'name': n, 'file': fn, 'x': int(x0 + cx0), 'y': int(y0 + cy0)}
             if e.get('role') == 'base':
                 if part == 'front':
-                    man['front_base'] = ent; man['clump_front_top'] = dict(ent)
+                    man['front_base'] = ent
                 else:
                     man['back_cap'] = dict(ent, name='後頭部')        # 後ろの土台は「後頭部」（モデルの書き出しが、この名前で入れる）
                 continue
-            ent.update({'g': e.get('g', 'back' if part == 'back' else 'side'), 'root': [round(v, 2) for v in root], 'tip': [round(v, 2) for v in tip], 'd': 0.0, 'members': [n]})
+            ent.update({'g': e.get('g', 'back' if part == 'back' else 'side'), 'root': [round(v, 2) for v in root], 'tip': [round(v, 2) for v in tip], 'd': 0.0})
             if isinstance(e.get('wrap'), (int, float)):
                 ent['wrap'] = float(e['wrap'])                       # 房ごとの hairWrap（書かなければ、モデルの hairWrap）
             ents.append(ent)
-        man['clumps_' + part] = ents
-        man[part] = [dict(x) for x in ents]
-        # 流れ（エンジンが、土台を、房と同じしなりで動かす。前の hairlocks.py と同じ決め方）
-        allA = [placed[n] for n in names]
-        top = min(p[2] + int(np.where((p[0][..., 3] > 128).any(1))[0].min()) for p in allA)
-        bot = max(p[2] + int(np.where((p[0][..., 3] > 128).any(1))[0].max()) for p in allA)
-        if part == 'front':
-            man['field_front'] = {'top': float(top), 'bangs_len': float(BY - top), 'side_len': float(bot - top), 'side_x0': float(0.72 * HR), 'side_x1': float(1.0 * HR)}
-        else:
-            man['field_back'] = {'top': float(top + 0.30 * (bot - top)), 'len': float(0.70 * (bot - top))}
+        man[part] = ents
         sheet_rows[part] = names
         print('  重ね順（奥 → 手前）: %s' % ' → '.join(names))
     json.dump(man, open(os.path.join(out, 'hair_locks.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
