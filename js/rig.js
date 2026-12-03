@@ -165,6 +165,9 @@ export function setupRig(env) {
   const BODY_FADE = 900;
   const BODY_FEET = model.yMax;
   const BODY_Y = model.bodyY && typeof model.bodyY === 'object' ? model.bodyY : null;   // 体の上下（{up, down, lrDip, breath, f, d}。書かなければ動かさない）
+  // model.bodyY.noFade（書かなければ前と同じ）: 体の上下（body.by）を、胸の下から下（BODY_FADE）でも弱めない。腰より下まである服（パーカー・コート）の裾・しっぽ・
+  //   長い後ろ髪が、胴と一緒に上下する（前は、裾だけ画面に止まって見えた）。脚は legIK が受け取る（rig_leg.js）。横のゆれ・向きは、前と同じに弱まる
+  const BODY_Y_NOFADE = !!(BODY_Y && BODY_Y.noFade);
   const HIP_STATIC = typeof model.hipStatic === 'number' ? model.hipStatic : 1;   // 腰のゆれの行き先の倍率（端で止まったときの傾き。書かなければ 1）
   const LEG_CURVE = typeof model.legCurve === 'number' ? model.legCurve : 1, HIP_LEAN = typeof model.hipLean === 'number' ? model.hipLean : 0.45;
   // model.bodyTurn3d（書かなければ前と同じ）: 体の向き（tune.bodyTurn）を、円筒のまわりに回るように見せる。{"r": 胴の半幅, "edge": 胴のふちの寄りの減り（0〜1）,
@@ -185,6 +188,7 @@ export function setupRig(env) {
       out[0] += body.hip * w + (y < BODY_BOTTOM ? (BODY_BOTTOM - y) * (body.hip / L) * HIP_LEAN : 0);
       out[1] += body.hip * body.hip / (2 * L) * w;   // 傾くと、腰がわずかに下がる（画面は +y が下）
     }
+    if (body.by && BODY_Y_NOFADE) out[1] += body.by;   // 体の上下を、どの高さにも同じだけ（model.bodyY.noFade）
   }
   function bodyT0(x, y, out) {
     const k = clamp((BODY_BOTTOM - y) / 1200, 0, 1.3);
@@ -204,7 +208,7 @@ export function setupRig(env) {
     out[0] = 1500 + dx * cr - dy * sr + sx + dx * 0.003 * body.breath * k;
     out[1] = BODY_BOTTOM + dx * sr + dy * cr - body.breath * 6 * k - body.act * Math.min(k, 1) - body.sh * Math.min(Math.abs(dx) / 600, 1.0) * Math.min(k, 1) * 0.5;
     if (shY) out[1] += shY;
-    if (body.by) out[1] += body.by;   // 体の上下（model.bodyY。書かなければ 0）
+    if (body.by && !BODY_Y_NOFADE) out[1] += body.by;   // 体の上下（model.bodyY。書かなければ 0。noFade のときは bodyT の最後で足す）
   }
 
   // 目・眉・口・鼻などの「パーツ」。絵は曲げない。基準点を 3D 回転で動かし、形には、向きに応じた縮みだけを掛ける。

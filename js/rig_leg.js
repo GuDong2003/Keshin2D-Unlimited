@@ -6,6 +6,7 @@
 export function setupLegIK(env) {
   const { model, clamp, lerp, bodyT } = env;
   const LEG_IK = model.legIK && typeof model.legIK === 'object' ? model.legIK : null, LEG_PART = {};
+  const BY_IN_BODYT = !!(model.bodyY && typeof model.bodyY === 'object' && model.bodyY.noFade);   // model.bodyY.noFade: 体の上下は、bodyT が、もう足している
   if (LEG_IK) for (const sd of ['L', 'R']) {
     const g = LEG_IK[sd];
     if (g && g.thigh && g.shin && g.hip && g.knee && g.ankle) { const st = { g, stamp: -1, dH: [0, 0], dK: [0, 0] }; LEG_PART[g.thigh] = { st, kind: 'thigh' }; LEG_PART[g.shin] = { st, kind: 'shin' }; }
@@ -15,7 +16,7 @@ export function setupLegIK(env) {
     st.stamp = env.frameT;
     const g = st.g, o = [0, 0];
     bodyT(g.hip[0], g.hip[1], o);                                   // 腰のゆれ（body.hip）は、ここで受け取る
-    const dHx = o[0] - g.hip[0], dHy = o[1] - g.hip[1] + env.body.by;   // 上下（body.by）は、股関節にそのまま
+    const dHx = o[0] - g.hip[0], dHy = o[1] - g.hip[1] + (BY_IN_BODYT ? 0 : env.body.by);   // 上下（body.by）は、股関節にそのまま（二重に足さない）
     const kr = (g.ankle[1] - g.knee[1]) / Math.max(1, g.ankle[1] - g.hip[1]);
     const dip = Math.max(0, dHy), sq = typeof LEG_IK.kneeSquash === 'number' ? LEG_IK.kneeSquash : 0.55, outK = typeof LEG_IK.outK === 'number' ? LEG_IK.outK : 0.45;
     st.dH[0] = dHx; st.dH[1] = dHy;

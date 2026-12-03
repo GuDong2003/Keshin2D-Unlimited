@@ -1,8 +1,8 @@
 // 髪の房（model.json の hairClumps。重ねる層の髪）。avatar.js から分けた（Unlimited のリファクタリングの段階 1）。
 // 毛束 1 つ = レイヤー 1 枚で動かす髪（hairLocks・hairField・hairBases。前の作り方）は、段階 4 で外した
-// env: avatar.js の値と関数（HX・PIV・R0・SHELL・ST・SWAY・SWAY_INST・TILT_Y0・body・bodyT・clamp・ex・forcedSway・hairPose・lerp・model・pitchY・pose・q・sstep・step・surfMap・swayInst・swaySpread・tmp・tune）
+// env: avatar.js の値と関数（HX・PIV・R0・SHELL・ST・SWAY・SWAY_INST・TILT_Y0・body・bodyT・clamp・clumpSync・ex・forcedSway・hairPose・lerp・model・pitchY・pose・q・sstep・step・surfMap・swayInst・swaySpread・tmp・tune）
 export function setupHair(env) {
-  const { HX, PIV, R0, SHELL, ST, SWAY, SWAY_INST, TILT_Y0, body, bodyT, clamp, ex, forcedSway, hairPose, lerp, model, pitchY, pose, q, sstep, step, surfMap, swayInst, swaySpread, tmp, tune } = env;
+  const { HX, PIV, R0, SHELL, ST, SWAY, SWAY_INST, TILT_Y0, body, bodyT, clamp, clumpSync, ex, forcedSway, hairPose, lerp, model, pitchY, pose, q, sstep, step, surfMap, swayInst, swaySpread, tmp, tune } = env;
   // ---- 房（model.json の hairClumps）----------------------------------------------
   // 毛束を「房」（前髪 5・横髪 4・後ろ髪 8 くらい）にまとめたモデル用。Live2D の髪の作り方（房ごとのパーツ + 振り子）と同じ考え方。
   //  - 房 1 つ = レイヤー 1 枚 = ばね 1 つ（根元の振れ角 phi と、毛先の遅れ phi2 の 2 段の振り子）。房の中の毛束どうしは、ずれない。
@@ -11,6 +11,9 @@ export function setupHair(env) {
   //  - 根元から t0 までは、頭に付いたまま動かさない（頭の丸みに乗っている部分）。そこから先が、しなる。
   //  - 房どうしは、少しずつ違う速さ・大きさで揺れる（tune.strand）。房のすき間からは、下にある物（顔・後ろの房・後頭部）が見える。
   //   hairClumps[名前] = { g: 種類（'bangs'・'side'・'back'）, root・tip: 根元と毛先（モデルの座標） }
+  //   書いたときだけ効く項目（組み立ての道具が、char.json の hair_clump_tune から入れる。書かなければ前と同じ）:
+  //     amp: 曲がる大きさの倍率・strand: この房のばらつきの倍率（0〜1）・sync: true で、種類ごとに 1 つの「まん中の値」のばねを一緒に使う
+  //   長い後ろ髪の土台（後頭部）も、ここに書けば、頭に付けたままにせず、両側の長い房と同じばねで揺れる（parts.js は、後ろ髪の固定より先に房を見る）
   // ?hairBend= で、曲がる大きさの倍率を試せる
   const CLUMPS = model.hairClumps || null;
   const HAIR_BEND = q.has('hairBend') ? +q.get('hairBend') : 1;
@@ -35,7 +38,8 @@ export function setupHair(env) {
     const ux = dx0 / len, uy = dy0 / len, wx = uy, wy = -ux;          // u: 軸の向き、w: 軸に直角（垂れた房なら、画面の右）
     // shared: 下地（房のすき間から見える、内側の髪）。種類ごとのばね（房のばねの、まん中の値）で動かす
     const grp = SWAY[k.g] ? k.g : 'bangs';
-    const s = k.shared ? SWAY[grp] : swayInst(grp, true);
+    const s = k.shared ? SWAY[grp] : k.sync ? clumpSync(grp) : swayInst(grp, true, typeof k.strand === 'number' ? { strand: k.strand } : null);
+    const AMP = typeof k.amp === 'number' ? k.amp : 1;
     const u = clamp((k.tip[0] - HX) / (1.15 * R0), -1, 1), t0 = back ? 0.08 : 0.20, ph = SWAY_INST.length * 1.3;
     const span = len * 1.35, step = span / CL_N;
     // 振れ角の上限（ラジアン）。前髪はコンパクトに、横髪・後ろ髪も形を壊さない範囲でコシのある揺れに
@@ -57,7 +61,7 @@ export function setupHair(env) {
       for (let i = 1; i <= CL_N; i++) {
         const tt = clamp((i * step / len - t0) / (1 - t0), 0, 1.3);
         // 向き: tt=0 で傾き 0 から滑らかに立ち上がる片持ち梁の曲線（途中でカクッと折れない）
-        let a = HAIR_BEND * (phi * Math.pow(tt, 1.55) + phi2 * 0.72 * Math.pow(tt, 2.3) + by * tt * tt);
+        let a = HAIR_BEND * AMP * (phi * Math.pow(tt, 1.55) + phi2 * 0.72 * Math.pow(tt, 2.3) + by * tt * tt);
         a = AMAX * Math.tanh(a / AMAX);                                        // 振れ角の上限（なめらかに頭打ち）
         if (sgIn && a * sgIn < 0) a = -sgIn * IN_MAX * Math.tanh(-a * sgIn / IN_MAX);   // 顔の横の房は、顔の側へは少ししか入らない（顔に当たる）
         const am = (a + a0) / 2;

@@ -127,6 +127,7 @@ if KEY_EYE and KEY_EYE_IMG:
     kb_ = KEY_EYE["box"]; kcw_, kch_ = KEY_EYE["canvas"]
     sxk_, syk_ = (kb_[2] - kb_[0]) / float(kcw_), (kb_[3] - kb_[1]) / float(kch_)
     KE_ = {}
+    RNG_ = {}                                          # キーの線が届いている x の範囲（モデルの画素）
     for tom in "RL":                                   # R = 画面左（見本のまま）、L = 画面右（左右を返して置いた）
         c_ = curves["eye" + tom]
         xs_ = np.arange(c_["xa"], c_["xb"] + 1)
@@ -151,6 +152,7 @@ if KEY_EYE and KEY_EYE_IMG:
             od_ = np.argsort(mx_)
             conv_ = lambda arr: [round(float(t), 1) for t in np.interp(xs_, mx_[od_], (oy + S * (cyL_ + (kb_[1] + np.asarray(arr, np.float32) * syk_ - cyL_) * ksy_ + KDY_ + wdy_))[od_])]
             KE_[tom][nm_] = {"T": conv_(k_["T"]), "B": conv_(k_["B"]), "L": conv_(k_["L"]), "closed": bool(k_.get("closed"))}
+            RNG_[(tom, nm_)] = (float(mx_.min()), float(mx_.max()), adj_)
             if CHAR.get("key_eye_trim"):
                 # キーの線が無い列（シートの白目の外）では、目の開き（L − B）を 0 にする（char.json の key_eye_trim: true。書かなければ前と同じ）。
                 # モデルの白目の絵（目の枠の絵から取る）が、シートの白目より、目頭・目尻の側へ広いと、線の無い列は、端の値のまま平らに延びる。
@@ -187,6 +189,41 @@ if KEY_EYE and KEY_EYE_IMG:
                 if nm_ == "open" and cut_ >= 10:
                     print("注意: key_eye_slope が、開いた目（%s）の白目を、最大 %.0f 画素 削りました。視線を動かすと、瞳が肌の色で切れます。"
                           "{\"glare\": {\"outer\": 3.5}} のように、キーと片側を指定します" % (tom, cut_))
+    # key_eye_adjust の dx で横へずらしたキー（auto_calib の closed が足した物も）: 線が目の端まで届かない列は、端の値のまま平らに延びていた
+    # （np.interp）。開いた目の線は、目頭で下へ曲がって細くなるので、その差だけ、開いた目の絵が、目頭で上へ引き伸ばされた（akuma: まばたきの途中・
+    # 半目で、目頭の先が上へはねた。目頭の手前 30 列での段差 20〜45 画素）。届かない列は、端の値から、開いた目の線の変わり方に沿って延ばす。
+    # そのキーの絵は、そこに何も描かれていないので、変わらない。dx を書かなければ（auto_calib も足さなければ）、前と同じ
+    for tom in "RL":
+        if "open" not in KE_[tom]:
+            continue
+        cv_ = curves["eye" + tom]; xs_ = np.arange(cv_["xa"], cv_["xb"] + 1, dtype=np.float32)
+        ko_ = {c_: np.asarray(KE_[tom]["open"][c_], np.float32) for c_ in "TBL"}
+        for nm_, k_ in KE_[tom].items():
+            lo_, hi_, adj_ = RNG_[(tom, nm_)]
+            if nm_ == "open" or adj_ is None or not adj_[2]:
+                continue
+            v_ = {c_: np.asarray(k_[c_], np.float32) for c_ in "TBL"}
+            ins_ = np.where((xs_ >= lo_) & (xs_ <= hi_))[0]
+            if not len(ins_):
+                continue
+            n_ext_ = 0
+            for e_, idx_ in ((int(ins_[-1]), np.arange(int(ins_[-1]) + 1, len(xs_))), (int(ins_[0]), np.arange(0, int(ins_[0])))):
+                if not len(idx_):
+                    continue
+                n_ext_ += len(idx_)
+                # 上のふち T は、開いた目の線と同じだけ動かし、帯の太さ（B − T）は、端の列での、開いた目との太さの比のまま（形の相似）
+                th_o_ = ko_["B"] - ko_["T"]
+                r_ = float(v_["B"][e_] - v_["T"][e_]) / max(float(th_o_[e_]), 1.0)
+                v_["T"][idx_] = v_["T"][e_] + (ko_["T"][idx_] - ko_["T"][e_])
+                v_["B"][idx_] = v_["T"][idx_] + np.maximum(th_o_[idx_] * r_, 2.0)
+                if CHAR.get("key_eye_trim"):
+                    v_["L"][idx_] = v_["B"][idx_]          # 線の無い列は、目の開き 0（上の key_eye_trim と同じ）
+                else:
+                    v_["L"][idx_] = np.maximum(v_["L"][e_] + (ko_["L"][idx_] - ko_["L"][e_]), v_["B"][idx_])
+            for c_ in "TBL":
+                k_[c_] = [round(float(t_), 1) for t_ in v_[c_]]
+            if n_ext_:
+                print("目キー %s%s: 線の届かない %d 列を、開いた目の線に沿って延ばしました（key_eye_adjust の dx %+d）" % (nm_, tom, n_ext_, int(adj_[2])))
     MODEL["keyEye"] = KE_
     if "open" in KE_.get("R", {}) and "U" in curves.get("eyeR", {}):
         # 目のシートの開いた目と、目の枠の絵（31。基準画像の目の位置と開き）の、高さと開きの比べ（モデルの画素。まん中の 5 割の平均）
@@ -242,7 +279,7 @@ if KEY_MOUTH and KEY_MOUTH_IMG:
 # hairWrap: 後ろの房を、形を保ったまま、頭のまわりを回る塊として動かす強さ（0〜1。エンジンの HAIR_WRAP。頭の横に大きく張り出した房があるキャラ）
 # bodyTurn3d・legCurve・hipLean・hipStatic・mouseRoll・headSpring・bodyY・legIK: 体のひねり・脚の重心・首のかしげ・頭の追いかけ方（エンジンの同じ名前の項目。書かなければ前と同じ）
 for k_ in ("browAmp", "browTint", "lashOver", "lidShadow", "expr", "exprHide", "pinAttach", "mouthKeySharp", "keyMouthShapes", "noseAxis", "hairWrap", "diffAttach", "eyeLineClip", "hatDome",
-           "bodyTurn3d", "legCurve", "hipLean", "hipStatic", "mouseRoll", "headSpring", "bodyY", "legIK", "keyEyeUnderFade", "camMouth", "exprAlt", "format", "keyEyeCreaseFollow"):
+           "bodyTurn3d", "legCurve", "hipLean", "hipStatic", "mouseRoll", "headSpring", "bodyY", "legIK", "keyEyeUnderFade", "camMouth", "exprAlt", "format", "keyEyeCreaseFollow", "keyEyeCreaseSmooth", "puruCamSync"):
     if CHAR.get(k_) is not None:
         MODEL[k_] = CHAR[k_]                        # 眉の動きの大きさ、キャラごとの表情の足し・上書き。pinAttach: 髪飾りの動き（"skin" = 頭の面に沿う）
 if CHAR.get("iris_hl_split"):

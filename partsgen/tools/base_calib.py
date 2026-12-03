@@ -151,6 +151,21 @@ if "R" in KE and "open" in KE["R"]:
             say("WARN", "4 目頭の段", txt, "keyshape.py eye の末尾に --no-edge-erode を付けて、キーを取り直す")
         else:
             say("OK", "4 目頭の段", txt)
+    # 目頭の手前 30 列での、上まつげの上のふちの段（そのキーの線 − 開いた目の線 が、目頭の端より手前で、どれだけ大きいか）。
+    # 大きいと、まばたきの途中・半目で、開いた目の絵が、目頭で上へ引き伸ばされて、先がはねる（akuma: 段 34〜45 画素。目頭まで届かない線を、
+    # 端の値のまま平らに延ばしていた）。jito・glare は、目頭の形が開いた目と違う絵なので、測らない
+    To = arr(ko["T"])
+    for k in ("o70", "o50", "o20", "smileNarrow"):
+        if k not in KE["R"]:
+            continue
+        kk = KE["R"][k]; dT = arr(kk["T"]) - To
+        cliff = float(np.nanmax(dT[-30:]) - dT[-1])
+        thr = float((kk["B"][-1] - kk["T"][-1]) / max(1.0, ko["B"][-1] - ko["T"][-1]))
+        txt = "%-11s 目頭の手前 30 列での、上のふちの段 %.1f・目頭の端の帯の太さ（開いた目の何倍か）%.2f" % (k, cliff, thr)
+        if cliff >= 30:
+            say("WARN", "4 目頭の段", txt, "そのキーの線が目頭まで届いているか見る（key_eye_adjust の dx で外へずらしたキーは、書き出しが、開いた目の線に沿って延ばす）")
+        else:
+            say("OK", "4 目頭の段", txt)
 
 # ---------- 5 白目の目頭（R の目頭 = 右の端 25%）
 if "R" in KE and "open" in KE["R"]:

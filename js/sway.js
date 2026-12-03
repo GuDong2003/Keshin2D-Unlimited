@@ -1,7 +1,7 @@
 // 髪の揺れ（ばね振り子）と、瞳のぷるん。avatar.js から分けた（Unlimited のリファクタリングの段階 1。中身は変えていない）。
-// env: avatar.js の値と関数（R0・ST・USER・clamp・eyes・lerp・pose・q・tune）、そのときの値（getter）: stepPhys
+// env: avatar.js の値と関数（R0・ST・USER・clamp・eyes・lerp・model・pose・q・tune）、そのときの値（getter）: stepPhys
 export function setupSway(env) {
-  const { R0, ST, USER, clamp, eyes, lerp, pose, q, tune } = env;
+  const { R0, ST, USER, clamp, eyes, lerp, model, pose, q, tune } = env;
   // ---- 髪の揺れ（ばね振り子） -------------------------------------------------
   // phi が根元側の振れ角、phi2 が毛先の遅れ。k ばね、c 減衰、gain 頭の動きの効き、grav 傾けたとき垂れる量
   // z は、その髪が頭の回る軸からどれだけ前（+）・後ろ（-）にあるか（顔の半幅 R0 を 1 として）。
@@ -28,12 +28,21 @@ export function setupSway(env) {
   // 幅の広い後ろ髪は 1 枚の絵なので、左半分と右半分に別のばねを持たせ、まん中でなめらかにつなぐ（絵は崩れない）。
   // ばらつきの大きさは tune.strand（0 で、全部が種類ごとの値と同じ = 前と同じ動き）
   const SWAY_INST = [];
-  function swayInst(grp, clump = false) {
+  // opt.strand（房ごと。model.json の hairClumps[名前].strand。書かなければ 1 = 前と同じ）: この房のばらつきを、tune.strand に掛ける倍率（0 で、種類ごとの値と同じ）
+  function swayInst(grp, clump = false, opt = null) {
     const g = (clump && CLUMP_SWAY[grp]) || SWAY[grp], i = SWAY_INST.length;
     const s = { g, clump, phi: 0, w: 0, phi2: 0, w2: 0, by: 0, wy: 0, yv: 0, ys: 0,
-      vk: Math.sin(i * 2.4 + 0.5), vc: Math.sin(i * 4.1 + 1.1), vg: Math.sin(i * 1.3 + 2.0), ds: i * 1.9 };
+      vk: Math.sin(i * 2.4 + 0.5), vc: Math.sin(i * 4.1 + 1.1), vg: Math.sin(i * 1.3 + 2.0), ds: i * 1.9,
+      strand: opt && typeof opt.strand === 'number' ? opt.strand : 1 };
     SWAY_INST.push(s);
     return s;
+  }
+  // 種類ごとに 1 つだけの、房のばねの「まん中の値」のばね（model.json の hairClumps[名前].sync: true の房が、一緒に使う）。
+  // 長い後ろ髪の土台（後頭部）を、両側の長い房と同じ周期・同じ減衰で揺らす（akuma）。SWAY_INST には入れない（ほかの房のばらつきの番号を変えない）
+  const CLUMP_SYNC = {};
+  function clumpSync(grp) {
+    if (!CLUMP_SYNC[grp]) CLUMP_SYNC[grp] = { g: CLUMP_SWAY[grp] || CLUMP_SWAY.back, clump: true, phi: 0, w: 0, phi2: 0, w2: 0, by: 0, wy: 0, yv: 0, ys: 0, vk: 0, vc: 0, vg: 0, ds: 0, strand: 0 };
+    return CLUMP_SYNC[grp];
   }
   const swayByLayer = {};
   ST.lastYawS = null;
@@ -63,15 +72,32 @@ export function setupSway(env) {
   const forcedPuru = q.has('puruT') ? +q.get('puruT') : null;   // 確認用: ぷるんを、合図から決まった秒数の所で止める
   ST.eyeRest = 1;       // 今の表情での「開いた目」の開き（細めた表情でも、開ききったことが分かるように）
   const puruTmp = [0, 0];
+  // model.puruCamSync（char.json。書かなければ false = 前と同じ）: カメラで動かすときだけ、ぷるんの合図を、左右の目で 1 つにする。
+  // カメラの左右の目の開きは、向き・明かりで、いつも 0.1〜0.2 ほど違う。目ごとに合図を見ると、片目だけ・時間差で・しきい値の近くで続けて、ぷるんとした（akuma）。
+  // 両目の平均の開きが 5 割を切ったら「閉じた」、平均が 8.8 割・狭い側も 7.2 割まで開いたら、両目を同時に（遅らせず・同じ大きさで）弾く。続けて弾くのは 0.35 秒あける
+  const CAM_SYNC = !!(model && model.puruCamSync);
+  const camPuru = { armed: false, lastT: -9 };
   // 位置のゆれは、視線が動いたとき・頭が動いたときに、ばねを弾く
   function stepEyeJig(dt, dv, dvy, time) {
     const steps = Math.max(1, Math.ceil(dt / 0.008)), h = dt / steps, amt = tune.sway * USER.sway / 1.5, ts = time / 1000;
     const follow = 1 - Math.exp(-dt * 38);
+    const camSync = CAM_SYNC && ST.mode === 'camera';
+    if (camSync) {
+      const opR = Math.min(eyes.R.open, 1), opL = Math.min(eyes.L.open, 1), opAvg = (opR + opL) * 0.5, opMin = Math.min(opR, opL);
+      eyes.R.jig.armed = eyes.L.jig.armed = false;        // 目ごとの合図は使わない（マウスに戻したとき、古い合図を持ち越さない）
+      if (opAvg < 0.5 * ST.eyeRest) camPuru.armed = true;
+      else if (camPuru.armed && opAvg >= 0.88 * ST.eyeRest && opMin >= 0.72 * ST.eyeRest && ts - camPuru.lastT > 0.35) {
+        camPuru.armed = false; camPuru.lastT = ts;
+        eyes.R.jig.t0 = ts; eyes.L.jig.t0 = ts;
+      }
+    } else camPuru.armed = false;
     for (const key of ['R', 'L']) {
-      const e = eyes[key], j = e.jig, late = key === 'L';   // 画面右の目は 26ms 遅らせ、少し小さく揺らす（左右がそろいすぎないように）
+      const e = eyes[key], j = e.jig, late = !camSync && key === 'L';   // 画面右の目は 26ms 遅らせ、少し小さく揺らす（左右がそろいすぎないように。カメラで puruCamSync のときは、そろえる）
       const op = Math.min(e.open, 1);
-      if (op < 0.4 * ST.eyeRest) j.armed = true;
-      else if (j.armed && op >= 0.94 * ST.eyeRest) { j.armed = false; j.t0 = ts + (late ? 0.026 : 0); }
+      if (!camSync) {
+        if (op < 0.4 * ST.eyeRest) j.armed = true;
+        else if (j.armed && op >= 0.94 * ST.eyeRest) { j.armed = false; j.t0 = ts + (late ? 0.026 : 0); }
+      }
       if (forcedPuru !== null) { puruXY(forcedPuru, puruTmp); j.px = puruTmp[0]; j.py = puruTmp[1]; j.sh = 0; }
       else {
         puruXY(ts - j.t0, puruTmp);
@@ -138,9 +164,10 @@ export function setupSway(env) {
     for (const key in SWAY) { const s = SWAY[key]; one1(s, s, s.k, s.c, s.gain, s.seed); }
     const sv = tune.strand;
     for (const s of SWAY_INST) {
-      const g = s.g, v = sv;
-      one1(s, g, g.k * (1 + 0.16 * s.vk * v), g.c * (1 + 0.16 * s.vc * v), g.gain * (1 + 0.14 * s.vg * v), g.seed + s.ds * sv);
+      const g = s.g, v = sv * s.strand;
+      one1(s, g, g.k * (1 + 0.16 * s.vk * v), g.c * (1 + 0.16 * s.vc * v), g.gain * (1 + 0.14 * s.vg * v), g.seed + s.ds * v);
     }
+    for (const key in CLUMP_SYNC) { const s = CLUMP_SYNC[key], g = s.g; one1(s, g, g.k, g.c, g.gain, g.seed); }
   }
-  return { EXPR_TEST, SWAY, SWAY_INST, TAU, YAW_TEST, forcedSway, smoother, stepSway, swayByLayer, swayInst, swaySpread };
+  return { EXPR_TEST, SWAY, SWAY_INST, TAU, YAW_TEST, clumpSync, forcedSway, smoother, stepSway, swayByLayer, swayInst, swaySpread };
 }

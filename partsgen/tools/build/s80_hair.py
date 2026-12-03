@@ -83,6 +83,27 @@ if os.environ.get("HAIR_LOCKS") and os.path.isfile(os.environ["HAIR_LOCKS"]):
                                  "tip": [round(ox + S * e_["tip"][0], 1), round(oy + S * e_["tip"][1], 1)]}
         if isinstance(e_.get("wrap"), (int, float)):
             LOCK_META[e_["name"]]["wrap"] = float(e_["wrap"])   # 房ごとの hairWrap（hairlayers.py の層の "wrap"。書かなければ、モデルの hairWrap）
+    # char.json の hair_clump_tune（書かなければ何もしない = 前と同じ）: 房ごとの揺れの調整。{"<レイヤー名>": {...}}
+    #   amp: 曲がる大きさの倍率・strand: この房のばらつきの倍率（0〜1）・sync: true で、種類ごとに 1 つの「まん中の値」のばねを一緒に使う・wrap: 房ごとの hairWrap
+    #   房ではないレイヤー（後頭部 = 長い後ろ髪の土台）も、g・root・tip（3 倍の絵の座標）を書けば、房として揺れる（頭に付けたままにしない）。
+    #   長い後ろ髪の両側だけが大きく揺れて、まん中の後頭部との間が開いた（akuma）。後頭部を、両側と同じ高さの軸・同じばねで揺らす
+    for nm_, ct_ in (CHAR.get("hair_clump_tune") or {}).items():
+        if not isinstance(ct_, dict):
+            continue
+        if nm_ not in LOCK_META:
+            if not (ct_.get("g") and ct_.get("root") and ct_.get("tip")) or nm_ not in [n_ for n_, *_ in spec]:
+                print("hair_clump_tune: %s は房ではなく、g・root・tip がそろっていないか、レイヤーがありません。飛ばします" % nm_)
+                continue
+            LOCK_META[nm_] = {"g": ct_["g"], "d": float(ct_.get("d", 0.0)), "shared": False}
+        for pk_ in ("root", "tip"):
+            if ct_.get(pk_):
+                LOCK_META[nm_][pk_] = [round(ox + S * ct_[pk_][0], 1), round(oy + S * ct_[pk_][1], 1)]
+        for fk_ in ("amp", "strand", "wrap"):
+            if isinstance(ct_.get(fk_), (int, float)):
+                LOCK_META[nm_][fk_] = float(ct_[fk_])
+        if ct_.get("sync"):
+            LOCK_META[nm_]["sync"] = True
+        print("hair_clump_tune: %s %s" % (nm_, {k_: v_ for k_, v_ in LOCK_META[nm_].items() if k_ not in ("d", "shared")}))
     print("hair %s: front %d back %d" % ("clumps" if CLUMP_ else "locks", len(man_.get("front", [])), len(man_.get("back", []))))
     # 頭頂の肌を、後頭部の髪の絵で塗る（char.json の head_scalp: true。書かなければ前と同じ）。
     # 上下の回転では、手前の物ほど大きく動くので、下を向くと、前の髪の上の端が頭の肌より下へずれて、頭頂の肌が三日月形にのぞく

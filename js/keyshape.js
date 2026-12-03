@@ -61,6 +61,16 @@ export function setupKeyShapes(env) {
     // 4 割では、目を開けると、半目のコマから取った線が、帯の下に全部隠れた（akuma: 0.88 で、帯の上に見える）
     const cf = typeof model.keyEyeCreaseFollow === 'number' ? clamp(model.keyEyeCreaseFollow, 0, 1.2) : 0.4;
     const crease = cL && ck && K[ck] ? mk('crease', cL, K[ck].k, cf) : null;
+    // model.keyEyeCreaseSmooth（char.json。書かなければ false = 前と同じ）: 二重の線を、列ごとに動かさず、目のまん中 76% の列の上下の動きを
+    // 2 次の曲線に合わせて、線の全体（白目の外へはみ出した目頭の先も）を、その曲線で動かす。
+    // 列ごとだと、白目の外の列は、いちばん端の列の動きのまま（壁）で、閉じた目では、端の手前で線が急に上がってから止まり、目頭の側が「∧」に折れた（akuma）
+    let CS = null;
+    if (crease && model.keyEyeCreaseSmooth) {
+      const pad = Math.floor(n * 0.12), i0 = pad, i1 = n - 1 - pad, hw = Math.max(1, (n - 1) * 0.5), cxj = (n - 1) * 0.5;
+      let S0 = 0, S2 = 0, S4 = 0;
+      for (let j = i0; j <= i1; j++) { const u = (j - cxj) / hw; S0 += 1; S2 += u * u; S4 += u * u * u * u; }
+      CS = { i0, i1, hw, cx: xa + cxj, cxj, S0, S2, S4, D: S0 * S4 - S2 * S2 };
+    }
     const has = (nm) => !!K[nm];
     // 途中のキー（o20・o50・o70）を置く「開きの値」は、名前の数字ではなく、その絵の実際の開き（目のまん中あたりの、上下のまぶたの間の高さ ÷ 開いた目の高さ）にする。
     // 描かせたコマは、指示どおりの開きにならない（kurage02: 「ほぼ閉じ（2 割）」のコマの開きが 35% あった）。名前の数字の位置に置くと、
@@ -155,6 +165,21 @@ export function setupKeyShapes(env) {
     };
     const place = (q, dy = 0) => {
       const m = q.mesh, d = m.pos, r = q.rest, k = q.k;
+      if (q === crease && CS) {
+        // 上下の動き dT = 今の T − 線を取ったキーの T を、u（目のまん中から、白目の半分の幅を 1 として）の 2 次の曲線に合わせる（左右対称の区間なので、u と u³ の和は 0）
+        let Y0 = 0, Y1 = 0, Y2 = 0;
+        for (let j = CS.i0; j <= CS.i1; j++) { const u = (j - CS.cxj) / CS.hw, v = T[j] - k.T[j]; Y0 += v; Y1 += u * v; Y2 += u * u * v; }
+        const c0 = (CS.S4 * Y0 - CS.S2 * Y2) / CS.D, c1 = Y1 / CS.S2, c2 = (CS.S0 * Y2 - CS.S2 * Y0) / CS.D;
+        for (let i = 0; i <= q.nx; i++) {
+          const v0 = i * ROWS, rx = r[v0 * 2], u = (rx - CS.cx) / CS.hw, dCr = (c0 + c1 * u + c2 * u * u) * q.fAbove, x = e.lashX(rx);
+          for (let rr = 0; rr < ROWS; rr++) {
+            e.group.apply(x, r[(v0 + rr) * 2 + 1] + dCr + dy, out);
+            d[(v0 + rr) * 2] = out[0]; d[(v0 + rr) * 2 + 1] = out[1];
+          }
+        }
+        gl.bindBuffer(gl.ARRAY_BUFFER, m.pb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, d);
+        return;
+      }
       for (let i = 0; i <= q.nx; i++) {
         const j = q.col[i], Tc = T[j], Bc = B[j];
         // このキーで、目の開きが無い列（閉じた目、目頭・目尻の外）は、今の目が開いていても、開きのぶんを引き伸ばさない

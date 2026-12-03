@@ -141,8 +141,8 @@ const { brows, eyes } = (await import('./eyes.js?v=' + JS_V)).setupEyes({
   EXPR, EYE_XZ, HX, R0, byName, clamp, ex, lerp, makeGroup, model, pose, sstep, tune, get F() { return F; },
 });
 // ---- 髪の揺れ（ばね振り子） は sway.js
-const { EXPR_TEST, SWAY, SWAY_INST, TAU, YAW_TEST, forcedSway, smoother, stepSway, swayByLayer, swayInst, swaySpread } = (await import('./sway.js?v=' + JS_V)).setupSway({
-  R0, ST, USER, clamp, eyes, lerp, pose, q, tune, get stepPhys() { return stepPhys; },
+const { EXPR_TEST, SWAY, SWAY_INST, TAU, YAW_TEST, clumpSync, forcedSway, smoother, stepSway, swayByLayer, swayInst, swaySpread } = (await import('./sway.js?v=' + JS_V)).setupSway({
+  R0, ST, USER, clamp, eyes, lerp, model, pose, q, tune, get stepPhys() { return stepPhys; },
 });
 // ---- レイヤーごとの動かし方を決める ----------------------------------------
 const NECK_COMPLETE = !!(model.neck && model.neck.complete);
@@ -200,7 +200,7 @@ function hairPart(L, grp, S, root, len, amp = 1) {   // amp: 揺れの大きさ�
 }
 // ---- 髪の房（model.json の hairClumps） は hair.js
 const { CLUMPS, CLUMP_DEF, HAIR_SHELL, HAT_SWAY, bangsGroup, clumpPart, clumpPose } = (await import('./hair.js?v=' + JS_V)).setupHair({
-  HX, PIV, R0, SHELL, ST, SWAY, SWAY_INST, TILT_Y0, body, bodyT, clamp, ex, forcedSway, hairPose, lerp, model, pitchY, pose, q, sstep, step,
+  HX, PIV, R0, SHELL, ST, SWAY, SWAY_INST, TILT_Y0, body, bodyT, clamp, clumpSync, ex, forcedSway, hairPose, lerp, model, pitchY, pose, q, sstep, step,
   surfMap, swayInst, swaySpread, tmp, tune,
 });
 // ---- 揺れ物（model.json の physics） は physics.js
