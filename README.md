@@ -74,7 +74,7 @@ Keshin2D Unlimited は、ろてじんさんの [Keshin2D](https://github.com/rot
 
 - モデル: `models/akuma/`
 - 設定・指示文・元の絵: `partsgen/chars/akuma/`（脚を描き足した全身のキャラ・自動の合わせの手本）
-- あくまの絵の利用条件も、プログラムの MIT とは別です（[ライセンス](#ライセンス)）。
+- あくまの絵も Kakko の作品で、利用条件は、うさぎの絵と同じです（プログラムの MIT とは別。[ライセンス](#ライセンス)）。
 
 ## 画面の操作
 
@@ -267,9 +267,28 @@ Python が入っていないか、古い版です。<https://www.python.org/down
 ## ライセンス
 
 - プログラム（`js/`・`tools/`・`partsgen/` ほか）は [MIT License](LICENSE) です（もとにした Keshin2D の著作権表示「ろてじん」を残し、Kakko の著作権表示を足しています）。`vendor/mediapipe/` に同梱した MediaPipe だけは、Apache License 2.0 です。
-- **うさぎの絵**（`models/usagi/` の絵、`partsgen/chars/usagi/src.png`、`docs/images/` の絵）は、Kakko の作品で、プログラムの MIT とは別の条件です。条件は、公開までに、ここに書きます（それまでは、ほかへの再配布・転用をしないでください）。
-- **あくまの絵**（`models/akuma/` の絵、`partsgen/chars/akuma/src.png`）も、プログラムの MIT とは別の条件です。作者と条件は、公開までに、ここに書きます（それまでは、ほかへの再配布・転用をしないでください）。
+- **うさぎとあくまの絵**（`models/usagi/`・`models/akuma/` の絵、`partsgen/chars/usagi/src.png`・`partsgen/chars/akuma/src.png`、`docs/images/` の絵）は、Kakko の作品で、プログラムの MIT とは別の条件です（2 体とも同じ。下の「[うさぎとあくまの絵の利用条件](#うさぎとあくまの絵の利用条件)」）。
 - 使わせてもらっている物と、そのライセンス: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+
+### うさぎとあくまの絵の利用条件
+
+同梱のうさぎとあくま（絵と、絵から作ったモデル）は、次の条件で使えます。
+
+**してよいこと**
+
+- Keshin2D Unlimited で、2 体を動かすこと
+- 個人の配信で、2 体を使うこと（広告・投げ銭・メンバー限定などで収益化した配信も、してよいです）
+- 表情を足す・モデルを直すなど、Keshin2D Unlimited の中での手直し（個人で使う範囲に限ります）
+
+**してはいけないこと**
+
+- 絵だけを取り出して、再配布すること
+- キャラクターを改変すること（上の、個人で使う範囲の手直しは除きます）
+- 商用で使うこと（上の、個人の配信の収益化は除きます）
+
+**動画・スクリーンショットを公開するとき**
+
+2 体が映った動画・スクリーンショットを、YouTube や X などに上げるときは、「Keshin2D-Unlimited」と書いてください（必須）。GitHub のリンク（https://github.com/sa2kiryo/Keshin2D-Unlimited ）もあると、うれしいです。
 
 自分の絵から作ったキャラクターは、あなたのものです（元の絵の権利と、画像生成サービスの規約に従ってください）。
 

@@ -1,8 +1,8 @@
 # 使わせてもらっている物 / Third-Party Notices
 
-このリポジトリのプログラムは、下に挙げた物のほかは、どれも MIT License（[LICENSE](LICENSE)）です。もとにした [Keshin2D](https://github.com/rotejin/Keshin2D)（ろてじんさん。MIT License）の著作権表示は、LICENSE に残しています。同梱のうさぎの絵（`models/usagi/` の絵、`partsgen/chars/usagi/src.png`、`docs/images/` の絵）は、Kakko の作品で、MIT とは別の条件です（README の「ライセンス」）。
+このリポジトリのプログラムは、下に挙げた物のほかは、どれも MIT License（[LICENSE](LICENSE)）です。もとにした [Keshin2D](https://github.com/rotejin/Keshin2D)（ろてじんさん。MIT License）の著作権表示は、LICENSE に残しています。同梱のうさぎとあくまの絵（`models/usagi/`・`models/akuma/` の絵、`partsgen/chars/usagi/src.png`・`partsgen/chars/akuma/src.png`、`docs/images/` の絵）は、Kakko の作品で、MIT とは別の条件です（README の「ライセンス」）。
 
-The code in this repository, other than the items listed below, is under the MIT License ([LICENSE](LICENSE)). The copyright notice of the original [Keshin2D](https://github.com/rotejin/Keshin2D) (by rotejin, MIT License) is kept in LICENSE. The bundled usagi artwork (the images in `models/usagi/`, `partsgen/chars/usagi/src.png` and the images in `docs/images/`) is Kakko's work and is under its own terms, separate from the MIT License (see "License" in the README).
+The code in this repository, other than the items listed below, is under the MIT License ([LICENSE](LICENSE)). The copyright notice of the original [Keshin2D](https://github.com/rotejin/Keshin2D) (by rotejin, MIT License) is kept in LICENSE. The bundled usagi and akuma artwork (the images in `models/usagi/` and `models/akuma/`, `partsgen/chars/usagi/src.png` and `partsgen/chars/akuma/src.png`, and the images in `docs/images/`) is Kakko's work and is under its own terms, separate from the MIT License (see "License" in the README).
 
 ## このリポジトリに入っている物 / Included in this repository
 

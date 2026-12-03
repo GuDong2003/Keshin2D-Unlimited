@@ -75,7 +75,7 @@ The window that opened (the black console) is a small local server. To stop it, 
 
 - Model: `models/akuma/`
 - Settings, prompts and the original picture: `partsgen/chars/akuma/` (an example of a full-body character with drawn-in legs, and of `auto_calib`)
-- The akuma artwork is also under its own terms, separate from the MIT License of the code ([License](#license)).
+- The akuma artwork is also Kakko's work, under the same terms as the usagi artwork (separate from the MIT License of the code; [License](#license)).
 
 ## Controls
 
@@ -271,8 +271,27 @@ The original Keshin2D is by rotejin ([rotejin/Keshin2D](https://github.com/rotej
 ## License
 
 - The code (`js/`, `tools/`, `partsgen/` and the rest) is under the [MIT License](LICENSE) (the copyright notice of the original Keshin2D, rotejin, is kept, and Kakko's is added). Only the MediaPipe files bundled in `vendor/mediapipe/` are Apache License 2.0.
-- **The usagi artwork** (the images in `models/usagi/`, `partsgen/chars/usagi/src.png` and the pictures in `docs/images/`) is Kakko's work and is under its own terms, separate from the MIT License. The terms will be written here before release (until then, please do not redistribute or reuse it elsewhere).
-- **The akuma artwork** (the images in `models/akuma/` and `partsgen/chars/akuma/src.png`) is also under its own terms, separate from the MIT License. Its author and terms will be written here before release (until then, please do not redistribute or reuse it elsewhere).
+- **The usagi and akuma artwork** (the images in `models/usagi/` and `models/akuma/`, `partsgen/chars/usagi/src.png` and `partsgen/chars/akuma/src.png`, and the pictures in `docs/images/`) is Kakko's work and is under its own terms, separate from the MIT License (the same terms for both; see [Terms for the usagi and akuma artwork](#terms-for-the-usagi-and-akuma-artwork) below).
 - Third-party notices: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+
+### Terms for the usagi and akuma artwork
+
+The bundled usagi and akuma (the artwork and the models built from it) may be used under these terms.
+
+**You may**
+
+- run the two characters in Keshin2D Unlimited
+- use the two characters in your own personal streams (monetized streams, with ads, tips or members-only content, are fine too)
+- touch them up inside Keshin2D Unlimited, such as adding expressions or improving the models (for your personal use only)
+
+**You may not**
+
+- extract the artwork and redistribute it on its own
+- modify the characters (except the personal touch-ups above)
+- use them commercially (monetizing your personal streams, as above, is not counted)
+
+**When you publish videos or screenshots**
+
+If you upload videos or screenshots showing the two characters to YouTube, X or elsewhere, you must credit "Keshin2D-Unlimited". A link to the GitHub repository (https://github.com/sa2kiryo/Keshin2D-Unlimited ) would be appreciated.
 
 A character you build from your own picture is yours (subject to the rights in your source picture and the terms of the image generator you used).
