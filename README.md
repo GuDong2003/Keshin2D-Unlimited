@@ -1,4 +1,4 @@
-# Keshin2D Unlimited（化身 2D Unlimited）
+# Keshin2D Unlimited
 
 <p align="center"><strong>日本語</strong> | <a href="README.en.md">English</a></p>
 
@@ -243,7 +243,7 @@ http://127.0.0.1:8770/index.html?model=usagi&ui=0&bg=transparent
 
 **動画・スクリーンショットを公開するとき**
 
-2 体が映った動画・スクリーンショットを、YouTube や X などに上げるときは、「Keshin2D-Unlimited」と書いてください（必須）。GitHub のリンク（https://github.com/sa2kiryo/Keshin2D-Unlimited ）もあると、うれしいです。
+2 体が映った動画・スクリーンショットを、YouTube や X などに上げるときは、「Keshin2D Unlimited」と書いてください（必須）。GitHub のリンク（https://github.com/sa2kiryo/Keshin2D-Unlimited ）もあると、うれしいです。
 
 自分の絵から作ったキャラクターは、あなたのものです（元の絵の権利と、画像生成サービスの規約に従ってください）。
 
