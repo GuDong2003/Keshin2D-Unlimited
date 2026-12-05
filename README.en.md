@@ -62,6 +62,8 @@ The window that opened (the black console) is a small local server. To stop it, 
 - A transparent output for an **OBS** browser source
 - **A new character from one picture**, using image generation and the bundled tools ([Make your own character](#make-your-own-character))
 - Webcam frames and microphone audio are processed inside the browser only. Nothing is uploaded
+- The webcam picture itself is never shown on screen, so your face cannot end up in a stream by accident. The small check window at the bottom right draws only the tracked points and lines (face in blue, body in green, hands in red). Close it with ✕, and turn it back on with カメラの確認を右下に出す (show the camera check at the bottom right) in the panel
+- Each kind of camera tracking (face, body, hands) can be switched on and off under トラッキング (tracking) in the panel. Each time you press カメラ (camera), only the face is switched on. Body and hand tracking are only drawn in the check window for now and do not move the avatar yet. Each one you turn on adds load (the "読み取り ○ ms" figure in the check window is the time spent tracking per frame)
 
 ## Bundled models
 
@@ -197,7 +199,7 @@ Folder layout:
 | `tools/serve.py` | The local server used by `start.bat` and `start.sh` |
 | `tools/check_repo.py` | Checks that the repository is complete and consistent |
 | `tools/release_check.py` | Runs the pre-release checks in order and sums them up in one table (`--quick` takes seconds; the full run needs the characters' work folders) |
-| `vendor/mediapipe/` | Webcam face tracking (MediaPipe Tasks Vision 0.10.14 and the Face Landmarker model, with checksums in `SHASUMS256.txt`) |
+| `vendor/mediapipe/` | Webcam face, body and hand tracking (MediaPipe Tasks Vision 0.10.14 and the Face, Pose (lite) and Hand Landmarker models, with checksums in `SHASUMS256.txt`) |
 | `partsgen/` | Tools and documents for building a new character; `partsgen/chars/` holds the template (`_template`) and the settings, prompts and original pictures of usagi and akuma |
 | `docs/images/` | Pictures used on this page |
 

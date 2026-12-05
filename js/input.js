@@ -77,7 +77,45 @@ export async function setupInput(env) {
   const MP_VER = '0.10.14';
   const MP_DIR = new URL(`../vendor/mediapipe/tasks-vision/${MP_VER}/`, import.meta.url).href.replace(/\?.*$/, '');
   const MP_MODEL = new URL('../vendor/mediapipe/face_landmarker/float16/1/face_landmarker.task', import.meta.url).href.replace(/\?.*$/, '');
+  const MP_POSE = new URL('../vendor/mediapipe/pose_landmarker_lite/float16/1/pose_landmarker_lite.task', import.meta.url).href.replace(/\?.*$/, '');
+  const MP_HAND = new URL('../vendor/mediapipe/hand_landmarker/float16/1/hand_landmarker.task', import.meta.url).href.replace(/\?.*$/, '');
   ST.landmarker = null; ST.camReady = false; ST.camStarting = false; ST.lastVideoTime = -1;
+  // 読み取る物の切り替え（顔・体・手）。パネルの「トラッキング」で切り替える。
+  // 「カメラ」を押すたびに、顔だけに戻す（ST.resetTrack。ui.js の setMode が呼ぶ）。体と手は、使う人が入れたときだけ読む（ブラウザには覚えない。使う人の希望）。
+  // 体と手は、今は確認の小窓に描くだけで、アバターの動きには、まだ使わない（読み取った点は ST.pose・ST.hands に置く。上半身・手を動かすときの足掛かり）。
+  // 体と手のモデルは、入れたときに初めて読み込む（入れていなければ、重さは前と同じ）。顔を外すと、カメラでは顔を読まず、正面でまばたきだけする
+  try { localStorage.removeItem('keshin2d.ui.camTrack.v1'); } catch (e) { /* 前の版が覚えていた選び方を消す。消せなくても使わない */ }
+  ST.track = { face: true, body: false, hand: false };
+  ST.pose = null; ST.hands = null;
+  const trk = { mp: null, files: null, body: null, hand: null, loading: { body: false, hand: false }, ms: 0 };
+  async function loadTracker(kind) {
+    if (!trk.mp || trk[kind] || trk.loading[kind]) return;
+    trk.loading[kind] = true;
+    try {
+      trk[kind] = kind === 'body'
+        ? await trk.mp.PoseLandmarker.createFromOptions(trk.files, { baseOptions: { modelAssetPath: MP_POSE, delegate: 'GPU' }, runningMode: 'VIDEO', numPoses: 1 })
+        : await trk.mp.HandLandmarker.createFromOptions(trk.files, { baseOptions: { modelAssetPath: MP_HAND, delegate: 'GPU' }, runningMode: 'VIDEO', numHands: 2 });
+    } catch (err) {
+      console.error(err);
+      status((kind === 'body' ? '体' : '手') + 'の読み取りを開始できませんでした: ' + err.message);
+    } finally {
+      trk.loading[kind] = false;
+    }
+  }
+  // 顔を外したとき、カメラが動かしていた表情まわりの値を、初期値へ戻す
+  function faceRest() {
+    if (!ST.micOn) restMouth();
+    for (const k of ['mouthForm', 'mouthWidth', 'browY', 'browAngle', 'eyeSmile']) if (P_OF[k]) target[k] = P_OF[k].def;
+  }
+  ST.setTrack = (kind, on) => {
+    if (!(kind in ST.track)) return;
+    ST.track[kind] = !!on;
+    if (kind === 'face' && !on) faceRest();
+    if (kind === 'body' && !on) ST.pose = null;
+    if (kind === 'hand' && !on) ST.hands = null;
+    if (on && kind !== 'face') loadTracker(kind);
+  };
+  ST.resetTrack = () => { ST.setTrack('face', true); ST.setTrack('body', false); ST.setTrack('hand', false); };
   async function startCamera() {
     if (ST.camReady) { status('カメラで追従中'); return; }
     status('カメラとモデルを準備中…');
@@ -98,9 +136,20 @@ export async function setupInput(env) {
         },
         runningMode: 'VIDEO', numFaces: 1, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true,
       });
+      // 確認の小窓に描く線（顔の輪郭・目・眉・唇・瞳）。MediaPipe の決まった組み合わせを使う
+      const FL = mp.FaceLandmarker, CON = [];
+      for (const k of ['FACE_OVAL', 'LEFT_EYE', 'RIGHT_EYE', 'LEFT_EYEBROW', 'RIGHT_EYEBROW', 'LIPS', 'LEFT_IRIS', 'RIGHT_IRIS']) for (const c of FL['FACE_LANDMARKS_' + k] || []) CON.push(c);
+      const pts = new Set(NOSE_PTS); for (const c of CON) { pts.add(c.start); pts.add(c.end); }
+      pv.con = CON; pv.pts = [...pts];
+      // 体は、上半身（肩・ひじ・手首・腰）の線だけ。手は、指の線を全部
+      pv.bodyCon = (mp.PoseLandmarker.POSE_CONNECTIONS || []).filter((c) => BODY_PTS.includes(c.start) && BODY_PTS.includes(c.end));
+      pv.handCon = mp.HandLandmarker.HAND_CONNECTIONS || [];
+      trk.mp = mp; trk.files = files;
+      for (const k of ['body', 'hand']) if (ST.track[k]) loadTracker(k);   // 待たない（顔の追従は、先に始める）
       ST.camReady = true;
-      // 準備の間に、ほかの動かし方へ切り替えられていたら、小窓と表示は出さない（次に Web カメラを押したとき、すぐ始まる）
-      if (ST.mode === 'camera') { cam.style.display = 'block'; status('カメラで追従中'); }
+      document.body.classList.add('cam-live');   // 確認の小窓は、カメラのときだけ出る（CSS の body.mode-camera.cam-live）
+      // 準備の間に、ほかの動かし方へ切り替えられていたら、表示は出さない（次に Web カメラを押したとき、すぐ始まる）
+      if (ST.mode === 'camera') status('カメラで追従中');
     } catch (err) {
       console.error(err);
       if (ST.mode === 'camera') env.setMode('mouse');
@@ -109,12 +158,60 @@ export async function setupInput(env) {
       ST.camStarting = false;
     }
   }
+  // カメラの確認の小窓（右下）。映像そのものは出さず、読み取った点と線だけを描く（配信に、うっかり顔が写らないように）。
+  // 顔は青・体は緑・手は赤。左右は、前の小窓（映像を鏡写しで出していた）と同じく、鏡写しで描く
+  const NOSE_PTS = [168, 6, 197, 195, 5, 4, 1, 19, 94, 2, 98, 327, 64, 294, 240, 460];   // 鼻すじと小鼻（決まった組み合わせに鼻が無いので、点だけ）
+  const BODY_PTS = [11, 12, 13, 14, 15, 16, 23, 24];   // 体の点の番号: 肩・ひじ・手首・腰（左右）
+  const COL = { face: ['rgba(70, 130, 220, .75)', '#3f7fd9'], body: ['rgba(40, 170, 90, .8)', '#22a35a'], hand: ['rgba(220, 70, 70, .8)', '#d94040'] };
+  const pv = { con: [], pts: [], bodyCon: [], handCon: [], cv: null, g: null, fps: 0, n: 0, t0: 0 };
+  function drawMarks(lm, con, pts, col, r, vis) {
+    const g = pv.g, W = pv.cv.width, H = pv.cv.height, X = (p) => (1 - p.x) * W, Y = (p) => p.y * H;
+    // 体の点は、写っていそうな物だけ（vis）。顔と手の点にも visibility は付くが、いつも 0（MediaPipe 0.10.14。値が入るのは体だけ）なので、見ない
+    // （前は全部の点で見ていて、顔と手が 1 つも描かれなかった。使う人の報告）
+    const ok = (p) => p && (!vis || p.visibility > 0.5);
+    g.strokeStyle = col[0]; g.lineWidth = 2; g.lineJoin = 'round';
+    g.beginPath();
+    for (const c of con) { const a = lm[c.start], b = lm[c.end]; if (!ok(a) || !ok(b)) continue; g.moveTo(X(a), Y(a)); g.lineTo(X(b), Y(b)); }
+    g.stroke();
+    g.fillStyle = col[1];
+    g.beginPath();
+    for (const i of pts) { const p = lm[i]; if (!ok(p)) continue; g.moveTo(X(p) + r, Y(p)); g.arc(X(p), Y(p), r, 0, TAU); }
+    g.fill();
+  }
+  const HAND_PTS = Array.from({ length: 21 }, (_, i) => i);
+  function drawPreview(face, time) {
+    if (!document.body.classList.contains('mode-camera') || document.body.classList.contains('campv-off') || document.body.classList.contains('noui')) return;
+    if (!pv.cv) { pv.cv = $('#campv canvas'); pv.g = pv.cv.getContext('2d'); }
+    pv.n++; if (time - pv.t0 >= 1000) { pv.fps = Math.round(pv.n * 1000 / (time - pv.t0)); pv.n = 0; pv.t0 = time; }
+    const g = pv.g, T = ST.track;
+    g.clearRect(0, 0, pv.cv.width, pv.cv.height);
+    if (T.body && ST.pose) drawMarks(ST.pose, pv.bodyCon, BODY_PTS, COL.body, 4, true);
+    if (T.face && face) drawMarks(face, pv.con, pv.pts, COL.face, 2.6);
+    if (T.hand && ST.hands) for (const h of ST.hands) drawMarks(h, pv.handCon, HAND_PTS, COL.hand, 3);
+    // 上: 速さと、読み取りにかかった時間（重さの目安）。その下: 見つからない物・準備中の物
+    g.font = '22px "Segoe UI", "Yu Gothic UI", sans-serif'; g.textBaseline = 'top';
+    g.fillStyle = '#8a90a2';
+    g.fillText(pv.fps + ' FPS・読み取り ' + Math.round(trk.ms) + ' ms', 14, 12);
+    const msg = [];
+    if (!T.face && !T.body && !T.hand) msg.push('トラッキングが選ばれていません');
+    if (T.face && !face) msg.push('顔が見つかりません');
+    if (T.body) msg.push(!trk.body ? '体を準備中…' : !ST.pose ? '体が見つかりません' : '');
+    if (T.hand) msg.push(!trk.hand ? '手を準備中…' : !ST.hands ? '手が見つかりません' : '');
+    g.fillStyle = '#c0605a';
+    let y = 40; for (const m of msg) if (m) { g.fillText(m, 14, y); y += 27; }
+  }
   function trackCamera(time) {
     const cam = $('#cam');
     if (!ST.camReady || cam.currentTime === ST.lastVideoTime) return;
     ST.lastVideoTime = cam.currentTime;
-    const res = ST.landmarker.detectForVideo(cam, time);
-    if (!res.faceBlendshapes || !res.faceBlendshapes.length) return;
+    const t0 = performance.now();
+    const res = ST.track.face ? ST.landmarker.detectForVideo(cam, time) : null;
+    if (ST.track.body && trk.body) { const r = trk.body.detectForVideo(cam, time); ST.pose = (r.landmarks && r.landmarks[0]) || null; }
+    if (ST.track.hand && trk.hand) { const r = trk.hand.detectForVideo(cam, time); ST.hands = r.landmarks && r.landmarks.length ? r.landmarks : null; }
+    const ms = performance.now() - t0;
+    trk.ms = trk.ms ? lerp(trk.ms, ms, 0.1) : ms;
+    drawPreview(res && res.faceLandmarks && res.faceLandmarks[0], time);
+    if (!res || !res.faceBlendshapes || !res.faceBlendshapes.length) return;
     const b = {};
     for (const c of res.faceBlendshapes[0].categories) b[c.categoryName] = c.score;
     const m = res.facialTransformationMatrixes[0].data; // 列優先の 4x4
@@ -420,8 +517,17 @@ export async function setupInput(env) {
     else if (ST.talkDemo >= 0) trackTalkDemo(time);
     else if (ST.lipDemo >= 0) trackLipDemo(time);
     if (ST.mode === 'manual') return;
-    if (ST.mode === 'camera') { trackCamera(time); return; }
-    if (ST.mode === 'demo') runDemo(time);
+    if (ST.mode === 'camera') {
+      trackCamera(time);
+      if (ST.track.face) return;
+      // 顔を読まないとき: 正面を向いて、小さく揺れ、まばたきと視線だけ自動で動かす
+      autoGaze(time);
+      const tw = time / 1000;
+      target.yaw = 1.5 * wob(tw, 1) + 1.0 * wob(tw * 0.23, 5);
+      target.pitch = 1.1 * wob(tw, 2.7) + 0.7 * wob(tw * 0.2, 9);
+      target.roll = 1.3 * wob(tw * 0.8, 4.1) + 0.8 * wob(tw * 0.17, 7);
+      target.bodyX = 0; target.gazeX = saccade.x; target.gazeY = saccade.y;
+    } else if (ST.mode === 'demo') runDemo(time);
     else {
       // マウス: カーソルの方を向く。体も少しついていく
       autoGaze(time);

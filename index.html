@@ -102,18 +102,29 @@
   .sec.main { margin-top: 14px; }
   .foot { margin-top: 12px; }
 
-  #cam { position: absolute; right: 10px; bottom: 10px; width: 200px; border-radius: 10px; transform: scaleX(-1); display: none; }
+  /* カメラの映像そのものは、画面に出さない（配信に、うっかり顔が写らないように）。顔を読み取るためだけに使う。
+     display: none にすると、映像のコマが進まないことがあるので、見えない大きさで置いておく */
+  #cam { position: fixed; left: 0; top: 0; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
+  /* カメラの確認の小窓（右下）。映像の代わりに、読み取った点と線だけを描く（顔は青・体は緑・手は赤）。× で消せ、パネルの「カメラの確認を右下に出す」で出せる */
+  #campv { position: absolute; right: 10px; bottom: 10px; width: 200px; display: none; border-radius: 10px; overflow: hidden;
+           background: #f7f8fb; border: 1px solid #d5d9e3; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); }
+  body.mode-camera.cam-live:not(.campv-off) #campv { display: block; }
+  #campv canvas { display: block; width: 200px; height: 150px; }
+  #campv .cpvx { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; padding: 0; border-radius: 50%; font-size: 13px; line-height: 1;
+                 background: rgba(255, 255, 255, .85); border: 1px solid #c9ceda; color: #555b6b; }
+  #campv .cpvx:hover { background: #fff; color: #222; }
   /* パネルを隠したあと、マウスを動かすと、隅に「出す」ボタンが出る（URL の ui=0 で開いたときは、出さない） */
   #showui { position: absolute; top: 10px; left: 10px; width: 36px; height: 36px; padding: 0; border-radius: 50%; display: none; font-size: 16px;
             background: var(--panel); border: 1px solid var(--line); }
   body:not(.mode-manual) #dirback { display: none; }   /* 「止めるのをやめる」は、向きを手で止めているときだけ */
-  body.noui #ui, body.noui #cam { display: none !important; }
+  body.noui #ui, body.noui #campv { display: none !important; }
   body.noui.peek:not(.pure) #showui { display: block; }
 </style>
 </head>
 <body class="bg-room">
 <canvas id="view"></canvas>
 <video id="cam" playsinline muted></video>
+<div id="campv"><canvas width="400" height="300"></canvas><button class="cpvx" title="この確認の表示を消す（パネルの「カメラの確認を右下に出す」で、また出せます）">✕</button></div>
 <div id="ui">
   <div class="uihead">
     <span class="brand">Keshin2D<small id="modelname"></small></span>
@@ -127,7 +138,15 @@
     <button data-mode="camera" title="Web カメラで、顔の動きに合わせます">カメラ</button>
     <button data-mode="demo" title="ひとり芝居を、くり返し再生します">おまかせ</button>
   </div>
-  <div class="row" id="camopts"><label class="chk"><input type="checkbox" id="mirror" checked> 鏡写し（自分が右を向くと、画面でも右へ）</label></div>
+  <div id="camopts">
+    <div class="row" id="trks" title="カメラで読み取る物。体と手は、今は右下の確認に描くだけで、アバターの動きには、まだ使いません。入れるほど重くなります">トラッキング：
+      <label class="chk">顔<input type="checkbox" data-trk="face" style="accent-color:#3f7fd9"></label>
+      <label class="chk">体<input type="checkbox" data-trk="body" style="accent-color:#22a35a"></label>
+      <label class="chk">手<input type="checkbox" data-trk="hand" style="accent-color:#d94040"></label>
+    </div>
+    <div class="row" style="margin-top:3px"><label class="chk" title="自分が右を向くと、画面でも右を向きます"><input type="checkbox" id="mirror" checked> 鏡映し</label></div>
+    <div class="row" style="margin-top:3px"><label class="chk" title="カメラの映像そのものは出しません。読み取った点と線だけを描きます（顔は青・体は緑・手は赤）。小窓の ✕ でも消せます"><input type="checkbox" id="campvon" checked> カメラの確認を右下に出す</label></div>
+  </div>
   <div id="status"></div>
 
   <h2>声と口</h2>

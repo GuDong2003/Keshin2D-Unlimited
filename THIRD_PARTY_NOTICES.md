@@ -17,16 +17,18 @@ The code in this repository, other than the items listed below, is under the MIT
 
 The "iris bounce" in `js/sway.js` (the post-blink squash-and-stretch curve, left/right eye offset and wet shimmer) and the automatic blink timing in `js/input.js` (`blinkEventSteps`) are adapted from the formulas and constants in `app.js` of PuruPuru PNGTuber (Apache License 2.0). The code was rewritten for this engine; no images are used.
 
-### MediaPipe Tasks Vision（Web カメラの顔の追跡）
+### MediaPipe Tasks Vision（Web カメラの顔・体・手の追跡）
 
 - 提供: Google（https://github.com/google-ai-edge/mediapipe）
 - ライセンス: Apache License 2.0（全文は [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)。配布物の `package.json` の `"license": "Apache-2.0"`）
 - 同梱した物（`vendor/mediapipe/`。手を加えていない。チェックサムは `vendor/mediapipe/SHASUMS256.txt`）:
   - `tasks-vision/0.10.14/`: npm の `@mediapipe/tasks-vision@0.10.14` の `vision_bundle.mjs`（と `.map`）、`wasm/`
   - `face_landmarker/float16/1/face_landmarker.task`: https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
-- 画面で「Web カメラ」を押したときだけ読み込みます。顔の追跡はブラウザの中で行い、カメラの映像は送りません。
+  - `pose_landmarker_lite/float16/1/pose_landmarker_lite.task`: https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task
+  - `hand_landmarker/float16/1/hand_landmarker.task`: https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
+- 画面で「Web カメラ」を押したときだけ読み込みます（体と手のモデルは、パネルで「体」「手」を入れたときだけ）。追跡はブラウザの中で行い、カメラの映像は送りません。
 
-MediaPipe Tasks Vision 0.10.14 (Apache License 2.0, by Google) and the Face Landmarker model are bundled unmodified in `vendor/mediapipe/` (checksums in `SHASUMS256.txt`). They are loaded only when the "Web camera" mode is selected. Tracking runs in the browser; camera frames are not uploaded.
+MediaPipe Tasks Vision 0.10.14 (Apache License 2.0, by Google) and the Face, Pose (lite) and Hand Landmarker models are bundled unmodified in `vendor/mediapipe/` (checksums in `SHASUMS256.txt`). They are loaded only when the "Web camera" mode is selected (the pose and hand models only when body or hand tracking is switched on). Tracking runs in the browser; camera frames are not uploaded.
 
 ## 商標 / Trademarks
 

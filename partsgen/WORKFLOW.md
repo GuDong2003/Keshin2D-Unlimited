@@ -59,7 +59,7 @@ Keshin2D/                       このリポジトリ
   models/index.json              画面の「モデルを選ぶ欄」に出すモデルの一覧（同梱のモデルの並びと表示名）
   start.bat, start.sh            起動（start.bat --model <モデル名>）。PY model が start_<モデル名>.bat を作る
   tools/serve.py                 表示用のサーバー（キャッシュさせない。models/ の中の、自分で作ったモデルも、一覧に足して返す）
-  vendor/mediapipe/              Web カメラの顔の追跡（同梱。手を加えない）
+  vendor/mediapipe/              Web カメラの顔・体・手の追跡（同梱。手を加えない）
   partsgen/
     README.md, MASTER_PROMPT.md, WORKFLOW.md, KNOWHOW.md, UPSCALER.md
     tools/                       道具（キャラに依らない）

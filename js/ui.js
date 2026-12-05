@@ -23,14 +23,12 @@ export function setupUI(env) {
     for (const o of document.querySelectorAll('#dirs button')) o.classList.remove('on');
     ST.idle = !(m === 'manual' && ST.fixed);
     for (const b of document.querySelectorAll('#modes button')) b.classList.toggle('on', b.dataset.mode === m);
-    document.body.classList.toggle('mode-camera', m === 'camera');   // 鏡写しの切り替えは、カメラのときだけ出す
+    document.body.classList.toggle('mode-camera', m === 'camera');   // トラッキング・鏡映し・確認の小窓の切り替えは、カメラのときだけ出す
     document.body.classList.toggle('mode-manual', m === 'manual');   // 「止めるのをやめる」は、手で止めているときだけ出す
-    if (m === 'camera') startCamera();
+    if (m === 'camera') startCamera();   // 確認の小窓は、CSS で、カメラのときだけ出る（body.mode-camera.cam-live）
     else {
-      $('#cam').style.display = 'none';
       status({ mouse: 'マウスカーソルの方を向きます', demo: 'ひとり芝居を、くり返し再生します（声は出ません）', manual: '向きや表情を、手で止めています（上の「動かし方」を押すと、戻ります）' }[m] || '');
     }
-    if (m === 'camera' && ST.camReady) $('#cam').style.display = 'block';
     if (m !== 'demo' && act.on) actStop();
     if (m === 'demo') act.t0 = null;
   }
@@ -407,7 +405,13 @@ export function setupUI(env) {
     sel.addEventListener('change', () => { const p = new URLSearchParams(); p.set('model', sel.value); for (const k of ['hair', 'bg']) if (q.has(k)) p.set(k, q.get(k)); location.search = p.toString(); });
   }).catch(() => { /* 一覧が無ければ、名前の表示だけ */ });
   // 「マウス」を押したら、表情も通常に戻す（いつでも、最初の状態へ戻れるように）
-  for (const b of document.querySelectorAll('#modes button')) b.addEventListener('click', () => { if (b.dataset.mode === 'mouse') setExpr('通常'); setMode(b.dataset.mode); });
+  // 「カメラ」を押したときは、トラッキングを顔だけに戻す（ほかの動かし方から切り替えたときだけ。カメラの最中にもう 1 回押しても、選んだ物はそのまま）
+  const syncTrk = () => { for (const c of document.querySelectorAll('#trks input[data-trk]')) c.checked = !!ST.track[c.dataset.trk]; };
+  for (const b of document.querySelectorAll('#modes button')) b.addEventListener('click', () => {
+    if (b.dataset.mode === 'mouse') setExpr('通常');
+    if (b.dataset.mode === 'camera' && ST.mode !== 'camera') { ST.resetTrack(); syncTrk(); }
+    setMode(b.dataset.mode);
+  });
   $('#mic').addEventListener('change', (e) => { if (e.target.checked) startMic(); else stopMic(); });
   { // マイクの音の大きさと、いま聞こえている母音（ふだんの画面）
     const bar = $('#micmeter i'), vw = $('#micvowel'), JA = { a: 'あ', i: 'い', u: 'う', e: 'え', o: 'お' };
@@ -420,6 +424,21 @@ export function setupUI(env) {
     }, 80);
   }
   $('#mirror').addEventListener('change', (e) => { ST.mirror = e.target.checked; });
+  { // カメラの確認の小窓（右下。読み取った点と線だけ）: ✕ で消し、パネルの「カメラの確認を右下に出す」で出す。出すかどうかは、ブラウザに覚えさせる
+    const PV_KEY = 'keshin2d.ui.camPreview.v1', box = $('#campvon');
+    const setPv = (on, save) => {
+      document.body.classList.toggle('campv-off', !on); box.checked = on;
+      if (save) try { localStorage.setItem(PV_KEY, on ? '1' : '0'); } catch (e) { /* 保存できなくても動作は続ける */ }
+    };
+    let on = true;
+    try { on = localStorage.getItem(PV_KEY) !== '0'; } catch (e) { /* 保存が使えない環境では出す */ }
+    setPv(on, false);
+    box.addEventListener('change', () => setPv(box.checked, true));
+    $('#campv .cpvx').addEventListener('click', () => setPv(false, true));
+  }
+  // カメラで読み取る物（顔・体・手）。値の持ち方と読み込みは input.js（ST.track・ST.setTrack）
+  syncTrk();
+  for (const c of document.querySelectorAll('#trks input[data-trk]')) c.addEventListener('change', () => ST.setTrack(c.dataset.trk, c.checked));
   const BGS = ['room', 'dark', 'white', 'green', 'transparent'];
   const setBg = (v) => {
     if (!BGS.includes(v)) return;
