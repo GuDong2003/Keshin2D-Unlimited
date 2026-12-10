@@ -13,6 +13,7 @@ prompts/（このフォルダには無い。chars/<キャラ名>/prompts/ を作
     キャラ特有の事情（眼帯、ケモ耳、顔の印など）を書き足すときだけ、同じ番号の prompt_<番号>.txt を置く（そちらが優先される）。
   - 揺れ物・飾り・全身の服と脚（40 以降）の手本は、chars/usagi/prompts/prompt_42〜58（char.json の extras.jobs と組で読む）。
     頭の上の、動物の耳（ケモ耳）の手本は、このフォルダの prompt_example_kemomimi.txt（WORKFLOW.md の「揺れ物」の章の「ケモ耳」）。
+  - 外部・内蔵の画像生成（Codex CLI を使わない方式）を使うときは、pipeline.py prep / hairdraw.py prep が指示文の末尾に「透過 PNG 優先・透過できないツールのみ単色背景フォールバック」の案内を自動で足す（緑系のキャラなどで緑以外が選ばれた場合も、上の #00FF00 を読み替える案内が付く）。
 
 書き方は Unlimited（"format": 2）。書かない項目は、partsgen/tools/build/format2_defaults.json の初期値（usagi で決めた、全身・ふわふわの動き・顔の仕上げ）になる。
 変えたい所だけ書く（使わない項目は null）。レイヤーの後処理は layer_ops、揺れ物は "preset"（_todo のいちばん上の 4 つ。WORKFLOW.md の「Unlimited の書き方」）。

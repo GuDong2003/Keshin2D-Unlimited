@@ -1,9 +1,13 @@
 # -*- coding: utf-8 -*-
 """キャラクター画像 1 枚から、動かせるモデルを作るまでの各段階を実行する。
 
-  pipeline.py check                        キャラを作るのに要るもの（Python のライブラリ・Node.js・Chrome・Codex CLI・Real-ESRGAN）がそろっているか
+  pipeline.py check [--backend codex|external]
+                                           キャラを作るのに要るもの（Python のライブラリ・Node.js・Chrome・Codex CLI・Real-ESRGAN）がそろっているか
+                                           （Antigravity など外部・内蔵の画像生成を使うときは --backend external で Codex CLI なしでも確認できる）
   pipeline.py install-upscaler             拡大に使う Real-ESRGAN を、配布元から取ってきて置く（1 回だけ。約 50MB。upscale.py --install）
   pipeline.py draw    <キャラ名> <番号>...     Codex CLI に絵を描かせる（複数指定すると同時に走らせる）
+  pipeline.py prep    <キャラ名> <番号>...     見本と指示文だけを _jobs/j<番号>/ に用意する（Antigravity など外部・内蔵の画像生成向け。Codex は起動しない）
+  pipeline.py ingest  <キャラ名> <番号>=<画像>...  外部・内蔵の画像生成で作った絵を取り込む（必要なら単色クロマキー透過抜き・デスピル・サイズ合わせを行う）
   pipeline.py upscale <キャラ名>               作業フォルダの絵を 3 倍に拡大する（Real-ESRGAN）
   pipeline.py place   <キャラ名> [番号...]     追加で描かせた絵（揺れ物など。char.json の extras）を、もとの絵の中の位置へ置く
   pipeline.py face    <キャラ名>               髪なしの絵から、顔・目・耳を切り出す
@@ -333,24 +337,42 @@ def draw_one(o, exe, n, res):
             note += "（Codex 側に %d 枚残っています。見て選んでください: %s）" % (len(c), os.path.dirname(c[0]))
     if os.path.isfile(got):
         old = os.path.join(o.work, out + ".png")
-        if os.path.isfile(old):                       # やり直しのときは、前の絵を残す
-            k = 1
-            while os.path.isfile(os.path.join(o.work, "_tries", "%s_try%d.png" % (out, k))):
-                k += 1
-            os.makedirs(os.path.join(o.work, "_tries"), exist_ok=True)
-            shutil.move(old, os.path.join(o.work, "_tries", "%s_try%d.png" % (out, k)))
-            big = os.path.join(o.work, out + "_3x.png")
-            if os.path.isfile(big):
-                os.remove(big)                        # 古い絵を拡大したものは使わせない
+        _archive_existing(o, out)
         shutil.copy(got, old)
         res[n] = "%3d 秒 %s %s" % (time.time() - t0, note, alpha_report(old, os.path.join(o.work, "_check")))
     else:
         res[n] = "%3d 秒 失敗 %s  記録: %s" % (time.time() - t0, note, os.path.join(job, "out.txt"))
 
 
-def draw(o):
-    exe = codex_exe()
-    ns = o.args
+def _archive_existing(o, out):
+    """やり直しのときは、前の絵を _tries/ へ退避し、古い 3 倍拡大の絵を消す"""
+    old = os.path.join(o.work, out + ".png")
+    if os.path.isfile(old):
+        k = 1
+        while os.path.isfile(os.path.join(o.work, "_tries", "%s_try%d.png" % (out, k))):
+            k += 1
+        os.makedirs(os.path.join(o.work, "_tries"), exist_ok=True)
+        shutil.move(old, os.path.join(o.work, "_tries", "%s_try%d.png" % (out, k)))
+        big = os.path.join(o.work, out + "_3x.png")
+        if os.path.isfile(big):
+            os.remove(big)
+
+
+def _job_spec(o, n):
+    """番号 n のジョブの (need_alpha, expected_size) を返す"""
+    is_sheet = bool((o.extra.get(n) or {}).get("sheet"))
+    need_alpha = not is_sheet
+    if is_sheet or n == "26":
+        expected = (1536, 1024)
+    elif n not in SQUARE:
+        expected = (1024, 1536)
+    else:
+        expected = None
+    return need_alpha, expected
+
+
+def _prepare_refs(o, ns):
+    """指定した番号の絵に必要な見本画像を、作業フォルダに用意する（draw・prep の共通）"""
     for n in ns:
         if n not in JOBS:
             sys.exit("知らない番号です: %s（%s）" % (n, " ".join(JOBS)))
@@ -369,17 +391,164 @@ def draw(o):
     for n in ns:
         if n in o.extra:
             extra_ref(o, n)
+
+
+def draw(o):
+    ns = o.args
+    if not ns:
+        sys.exit("描かせる番号を指定してください（例: pipeline.py draw mychara 00）")
+    _prepare_refs(o, ns)
     if getattr(o, "refs_only", False):
         for n in ns:
             print("%-3s 渡す絵: %s" % (n, "  ".join("%s.png <- %s.png" % (k, v) for k, v in JOBS[n][1].items())))
         print("見本だけを作りました（描かせていません）: " + o.work)
         return
+    exe = codex_exe()
     res = {"_ns": ns}
     th = [threading.Thread(target=draw_one, args=(o, exe, n, res)) for n in ns]
     for t in th: t.start()
     for t in th: t.join()
     for n in ns:
         print("%-3s %s" % (n, res.get(n)))
+    print("緑の背景に重ねた確認画像: " + os.path.join(o.work, "_check"))
+
+
+def _choose_prep_bg(o, imgutil, need_any_alpha):
+    """prep 用の推奨クロマキー背景色を決める。00_base または src の色分布を見て危ない色なら警告する"""
+    try:
+        kind, name, _ = imgutil.parse_bg(o.bg)
+    except ValueError as e:
+        sys.exit(str(e))
+    if not need_any_alpha:
+        return "none"
+    probe = next((p for p in (os.path.join(o.work, "00_base.png"), os.path.join(o.work, "src.png")) if os.path.isfile(p)), None)
+    if probe:
+        rec, risks = imgutil.analyze_bg_safety(probe)
+        if kind == "auto":
+            if rec != "green":
+                print("背景色の自動選択: キャラに緑の画素が多いため --bg %s を選びました（危険率 green:%.1f%% / magenta:%.1f%% / blue:%.1f%%）" % (
+                    rec, risks["green"], risks["magenta"], risks["blue"]))
+            return rec
+        if kind == "preset" and name in risks and risks[name] >= 0.2:
+            print("注意: キャラの色が --bg %s で抜ける恐れがあります（危険率 green:%.1f%% / magenta:%.1f%% / blue:%.1f%% → --bg %s を推奨）" % (
+                name, risks["green"], risks["magenta"], risks["blue"], rec))
+    return o.bg if kind != "auto" else "green"
+
+
+def prep(o):
+    """外部・内蔵の画像生成（Antigravity など）向けに、見本画像・指示文・job.json を _jobs/j<番号>/ へ用意する（Codex は起動しない）"""
+    import imgutil
+    ns = o.args
+    if not ns:
+        sys.exit("用意する番号を指定してください（例: pipeline.py prep mychara 00 01）")
+    _prepare_refs(o, ns)
+    specs = {n: _job_spec(o, n) for n in ns}
+    bg_arg = _choose_prep_bg(o, imgutil, any(v[0] for v in specs.values()))
+    for n in ns:
+        out, ins = JOBS[n]
+        pr = prompt_path(o, n)
+        if not pr:
+            sys.exit("指示文がありません: chars/%s/prompts/prompt_%s.txt" % (o.char, n))
+        need_alpha, expected = specs[n]
+        prompt = open(pr, encoding="utf-8").read().replace("{OUT}", out)
+        if need_alpha:
+            has_green = ("#00ff00" in prompt.lower())
+            prompt += imgutil.bg_prompt_note(bg_arg, has_existing_green=has_green)
+        job = os.path.join(o.work, "_jobs", "j" + n)
+        shutil.rmtree(job, ignore_errors=True); os.makedirs(job)
+        in_paths = {}
+        for name, stem in ins.items():
+            src = os.path.join(o.work, stem + ".png")
+            if not os.path.isfile(src):
+                sys.exit("入力の絵がありません: " + src)
+            dst_in = os.path.join(job, name + ".png")
+            shutil.copy(src, dst_in)
+            in_paths[name] = dst_in
+        pfile = os.path.join(job, "prompt.txt")
+        open(pfile, "w", encoding="utf-8", newline="\n").write(prompt)
+        meta = {
+            "number": n,
+            "out": out,
+            "need_alpha": need_alpha,
+            "output_preference": "transparent_png_first" if need_alpha else "rgb",
+            "expected_size": list(expected) if expected else None,
+            "recommended_bg": bg_arg if need_alpha else "none",
+            "fallback_bg": bg_arg if need_alpha else "none",
+            "inputs": in_paths,
+            "prompt": pfile,
+            "dest": os.path.join(o.work, out + ".png"),
+        }
+        jfile = os.path.join(job, "job.json")
+        json.dump(meta, open(jfile, "w", encoding="utf-8", newline="\n"), ensure_ascii=False, indent=1)
+        print("%-3s %-22s %s  サイズ:%s  入力:%s" % (
+            n, out, ("透過PNG優先(不可時:%s)" % bg_arg) if need_alpha else "透過不要(シート)",
+            "%dx%d" % expected if expected else "見本どおり",
+            ", ".join(in_paths.values())))
+        print("    指示文: %s" % pfile)
+    print("生成できたら取り込み: pipeline.py ingest %s <番号>=<生成画像のパス> ..." % o.char)
+
+
+def _job_recommended_bg(o, n):
+    jfile = os.path.join(o.work, "_jobs", "j" + n, "job.json")
+    if os.path.isfile(jfile):
+        try:
+            return json.load(open(jfile, encoding="utf-8")).get("recommended_bg")
+        except (OSError, ValueError):
+            pass
+    return None
+
+
+def ingest(o):
+    """外部・内蔵の画像生成で作った絵を、作業フォルダの正式な名前へ取り込む（透過抜き・デスピル・サイズ合わせを自動で行う）"""
+    import imgutil
+    from PIL import Image
+    if not o.args:
+        sys.exit("取り込む絵を <番号>=<画像パス> の形で指定してください（例: pipeline.py ingest mychara 00=path/to/00.jpg）")
+    try:
+        override_size = imgutil.parse_size(o.size)
+        imgutil.parse_bg(o.bg)
+    except ValueError as e:
+        sys.exit(str(e))
+    for item in o.args:
+        if "=" not in item:
+            sys.exit("<番号>=<画像パス> の形で指定してください: " + item)
+        n, src_path = item.split("=", 1)
+        if n not in JOBS:
+            sys.exit("知らない番号です: %s（%s）" % (n, " ".join(JOBS)))
+        src_path = os.path.abspath(src_path)
+        if not os.path.isfile(src_path):
+            sys.exit("画像ファイルがありません: " + src_path)
+        out, _ = JOBS[n]
+        need_alpha, expected = _job_spec(o, n)
+        ts = override_size or expected
+        if ts and not override_size:
+            try:
+                with Image.open(src_path) as im_chk:
+                    iw, ih = im_chk.size
+            except (OSError, ValueError) as e:
+                sys.exit("%s の取り込みに失敗しました: 画像として読めません（%s）: %s" % (n, e.__class__.__name__, src_path))
+            if not imgutil.check_aspect(iw, ih, ts[0], ts[1]):
+                sys.exit(
+                    "%s の縦横比が標準と異なります（入力 %dx%d、標準 %dx%d）。"
+                    "後段の位置合わせや切り出しが崩れるため取り込みを止めました。"
+                    "同じ縦横比で描き直すか、意図どおりなら --size %dx%d を指定してください" % (n, iw, ih, ts[0], ts[1], ts[0], ts[1])
+                )
+        dst = os.path.join(o.work, out + ".png")
+        tmp_dst = dst + ".ingest.tmp.png"
+        bg_spec = "none" if not need_alpha else o.bg
+        fb_bg = _job_recommended_bg(o, n) if (need_alpha and o.bg == "auto") else None
+        try:
+            _, note = imgutil.ingest_image(
+                src_path, tmp_dst, need_alpha=need_alpha, bg_spec=bg_spec, target_size=ts,
+                force_key=getattr(o, "force_key", False), flatten_bg=(255, 255, 255), fallback_bg=fb_bg,
+            )
+        except (imgutil.ChromaKeyError, ValueError, OSError) as e:
+            if os.path.isfile(tmp_dst):
+                os.remove(tmp_dst)
+            sys.exit("%s の取り込みに失敗しました: %s" % (n, e))
+        _archive_existing(o, out)
+        os.replace(tmp_dst, dst)
+        print("%-3s [%s] %s" % (n, note, alpha_report(dst, os.path.join(o.work, "_check"))))
     print("緑の背景に重ねた確認画像: " + os.path.join(o.work, "_check"))
 
 
@@ -555,15 +724,19 @@ def check(o):
     rc, out = run([node, "-e", "import('./partsgen/tools/chromeclose.mjs').then((m) => console.log(m.CHROME || ''))"], cwd=ROOT) if node else (1, "")
     chrome = out.strip().splitlines()[-1] if rc == 0 and out.strip() else ""
     say(bool(chrome), "Chrome / Edge: " + (chrome or "見つかりません → 環境変数 AVATAR_CHROME に実行ファイルを指定"))
+    need_codex = getattr(o, "backend", "codex") != "external"
     exe = kenv.codex_exe()
     if exe:
         try:
             rc, out = run([exe, "--version"])
         except OSError as e:
             rc, out = 1, str(e)
-        say(rc == 0, "Codex CLI: %s（%s）" % (exe, out.strip().splitlines()[-1] if out.strip() else "版が分かりません"))
+        say(rc == 0, "Codex CLI: %s（%s）" % (exe, out.strip().splitlines()[-1] if out.strip() else "版が分かりません"), need=need_codex)
     else:
-        say(False, "Codex CLI が見つかりません → 環境変数 CODEX_EXE に codex の実行ファイルを指定（画像生成ができるもの）")
+        msg = ("Codex CLI なし（--backend external: Antigravity など外部・内蔵の画像生成を prep / ingest で使う）"
+               if not need_codex else
+               "Codex CLI が見つかりません → 環境変数 CODEX_EXE に指定（Antigravity など内蔵の画像生成を使う場合は --backend external で不要）")
+        say(False, msg, need=need_codex)
     work, why = kenv.work_base_info()
     say(bool(work), "作業フォルダの置き場所: %s（%s）" % (work, why) if work else why)
     try:
@@ -585,13 +758,17 @@ def install_upscaler(o):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["check", "install-upscaler", "draw", "upscale", "place", "face", "model", "shots", "audit", "calib", "fullfit", "fidelity", "status"])
+    ap.add_argument("cmd", choices=["check", "install-upscaler", "draw", "prep", "ingest", "upscale", "place", "face", "model", "shots", "audit", "calib", "fullfit", "fidelity", "status"])
     ap.add_argument("char", nargs="?")
     ap.add_argument("args", nargs="*")
     ap.add_argument("--work", help="キャラ 1 体の作業フォルダ（英数字だけのパス）。置き場所ごと変えるのは、環境変数 KESHIN2D_WORK")
     ap.add_argument("--timeout", type=int, default=420, help="draw: 1 枚を打ち切るまでの秒数")
     ap.add_argument("--force", action="store_true", help="upscale: 拡大済みでも作り直す")
     ap.add_argument("--refs-only", action="store_true", help="draw: 見本の絵（_ref_<番号>.png・目盛りの線・extra_refs）だけを作り、描かせない（描かせる前に見て確かめる）")
+    ap.add_argument("--backend", choices=["codex", "external"], default="codex", help="check: 画像生成の方式（external = Antigravity など外部・内蔵の画像生成を prep / ingest で使う）")
+    ap.add_argument("--bg", default="auto", help="prep / ingest: 単色背景の指定（auto / green / magenta / blue / #RRGGBB / R,G,B / none）")
+    ap.add_argument("--size", default=None, help="ingest: リサイズ先を明示（例: 1024x1536）")
+    ap.add_argument("--force-key", action="store_true", help="ingest: 透過 PNG でも透過を捨ててクロマキーで抜き直す")
     o = ap.parse_args()
     if o.cmd == "check":
         check(o)
@@ -600,4 +777,4 @@ if __name__ == "__main__":
     if not o.char:
         ap.error("キャラ名を指定してください（例: pipeline.py %s mychara）" % o.cmd)
     setup(o)
-    {"draw": draw, "upscale": upscale, "place": place, "face": face, "model": model, "shots": shots, "audit": audit, "calib": calib, "fullfit": fullfit, "fidelity": fidelity, "status": status}[o.cmd](o)
+    {"draw": draw, "prep": prep, "ingest": ingest, "upscale": upscale, "place": place, "face": face, "model": model, "shots": shots, "audit": audit, "calib": calib, "fullfit": fullfit, "fidelity": fidelity, "status": status}[o.cmd](o)

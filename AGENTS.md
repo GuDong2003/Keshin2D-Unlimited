@@ -33,7 +33,8 @@
 - 文書を変えたら、`README.md` と `README.en.md` をそろえる。作り方や確かめ方を変えたら、`partsgen/WORKFLOW.md`・`MASTER_PROMPT.md`・`KNOWHOW.md`・ひな形（`partsgen/chars/_template/`）も直す。
 - コミットは、利用者に頼まれてから行う。
 - 撮影の道具（Chrome を使う物）は、**2 つ同時に走らせない**。終わったら、起動した処理が残っていないことを確かめる（`partsgen/tools/procs.ps1`）。**利用者がふだん使っているブラウザは、終了させない。**
-- 画像生成（Codex）は、利用者の使用量を使う。描かせる前に、枚数と時間の見込みを伝える。
+- 画像生成（Codex・Antigravity 内蔵画像生成など）は、利用者の使用量・クォータを使う。描かせる前に、枚数と時間の見込みを伝える。
+- 画像生成は 2 系統に対応している: ① **Codex CLI 方式**（`pipeline.py draw`・`hairdraw.py key` / `draw`）、② **外部・内蔵画像生成方式**（Antigravity など。`pipeline.py check --backend external`・`pipeline.py prep` → 画像生成 → `pipeline.py ingest`、髪は `hairdraw.py <名前> prep` → 画像生成 → `ingest`。本物の透過 PNG を優先してそのまま使い、JPEG など透過なし出力のツールだけ単色背景から `partsgen/tools/imgutil.py` がクロマキー透過抜き・デスピル・サイズ合わせを行う）。
 
 ## 新しいキャラクターを作る
 
@@ -41,7 +42,7 @@
 
 - 設定の出発点は `partsgen/chars/_template/`（`"format": 2`）、手本は `partsgen/chars/usagi/`（`char.json`・`prompts/`・元の絵 `src.png`。全身・ふわふわ）と `partsgen/chars/akuma/`（脚を描き足した全身・羽としっぽ・キバ・自動の合わせ `auto_calib`）。全身のキャラは `partsgen/WORKFLOW.md` の「全身」（脚の描き足し・関節で分ける・`legIK`・揺れ物の初期値）。
 - 手順書の中の `kurage02`・`chiwa` などは、もとの Keshin2D と、開発中に作ったキャラの名前（このリポジトリには入っていない）。そこに書いた値と経緯は、例として読む。
-- 準備ができているかは `pipeline.py check` で確かめる。道具は Windows でしか確かめていない。
+- 準備ができているかは `pipeline.py check`（Antigravity など内蔵画像生成を使う場合は `pipeline.py check --backend external`）で確かめる。道具は Windows でしか確かめていない。
 - 人が見て決める所（基準の絵が、そのキャラに見えるか。髪のデザインの案。動かしたときの感触）では、止まって、絵を見せて、選んでもらう。
 
 ## 変えたあとの確かめ方

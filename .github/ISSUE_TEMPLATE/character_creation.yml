@@ -16,7 +16,7 @@ body:
     attributes:
       label: どこで止まったか / Where it went wrong
       options:
-        - 準備（pipeline.py check・Real-ESRGAN・Codex CLI） / Setup
+        - 準備（pipeline.py check・Real-ESRGAN・画像生成環境） / Setup
         - 段階 0〜1 基準の絵 / Base image
         - 段階 2 髪・体の絵とキービジュアル / Hair and body images
         - 段階 3〜5 拡大・顔の位置出し・顔のパーツ・目と口のキー / Upscale, face fitting, parts and key shapes

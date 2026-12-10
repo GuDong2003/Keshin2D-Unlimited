@@ -40,7 +40,7 @@
 
 | もの | 用途 | 備考 |
 |---|---|---|
-| Codex CLI（画像生成ができるもの） | 絵を描かせる | 次の順で探す: 環境変数 `CODEX_EXE` → Codex アプリ（Windows）同梱の `%LOCALAPPDATA%\OpenAI\Codex\bin\<ハッシュ>\codex.exe` → `PATH` の `codex`。作った時点では、npm 版と `~/.local/bin` 版は画像生成が動かなかった（版によって変わりうる） |
+| Codex CLI または内蔵画像生成（Antigravity 等） | 絵を描かせる | Codex CLI を使う場合: 環境変数 `CODEX_EXE` → Codex アプリ（Windows）同梱の `%LOCALAPPDATA%\OpenAI\Codex\bin\<ハッシュ>\codex.exe` → `PATH` の `codex` の順で探す。Antigravity など内蔵の画像生成を使う場合は Codex CLI 不要（`PY check --backend external`・`PY prep` / `PY ingest`・`HD prep` / `HD ingest`） |
 | Real-ESRGAN（`realesrgan-ncnn-vulkan`） | 3 倍に拡大 | `PY install-upscaler` で、配布元から取ってきて置ける（約 50MB。1 回だけ）。手で置くときは `UPSCALER.md`。Photoshop は要らない |
 | Python 3.10 以上（`.venv` を作る） | 切り出し、書き出し | `numpy`・`opencv-python`・`pillow`（`tools/requirements.txt`）。`-I` を付けて実行する |
 | Node.js 22 以上 | 確認の撮影（`shoot.mjs` ほか） | 追加のパッケージは要らない |
@@ -63,8 +63,9 @@ Keshin2D/                       このリポジトリ
   partsgen/
     README.md, MASTER_PROMPT.md, WORKFLOW.md, KNOWHOW.md, UPSCALER.md
     tools/                       道具（キャラに依らない）
-      pipeline.py                各段階の実行（PY）
-      hairdraw.py                髪を重ねる層で作る（HD。key・guide・draw・locks）。locks は hairlayers.py を呼ぶ
+      pipeline.py                各段階の実行（PY。Codex 向けの draw に加え、外部・内蔵画像生成向けの prep・ingest）
+      hairdraw.py                髪を重ねる層で作る（HD。key・guide・draw・prep・ingest・locks）。locks は hairlayers.py を呼ぶ
+      imgutil.py                 外部・内蔵画像生成が作った絵の取り込み（透過維持、または単色クロマキー透過抜き・デスピル・サイズ合わせ）
       upscale.py                 3 倍に拡大（Real-ESRGAN）。--install で、Real-ESRGAN を取ってきて置く
       kenv.py                    PC ごとに違う場所の決め方（作業フォルダの置き場所・一時フォルダ・Codex CLI の探し方）。ほかの道具が読む
       eye.py, build.py           顔・目・耳の切り出し（位置と大きさを知るため）
@@ -116,16 +117,18 @@ Keshin2D/                       このリポジトリ
 
 | 実行 | 内容 |
 |---|---|
-| `PY check` | 要るもの（Python のライブラリ・Node.js・Chrome・Codex CLI・Real-ESRGAN・作業フォルダ）がそろっているかを出す |
+| `PY check [--backend external]` | 要るもの（Python のライブラリ・Node.js・Chrome・Codex CLI・Real-ESRGAN・作業フォルダ）がそろっているかを出す（`--backend external` は Codex CLI なしで確認） |
 | `PY install-upscaler` | 拡大に使う Real-ESRGAN を、配布元から取ってきて、作業フォルダの置き場所の `_tools/` に置く（1 回だけ。約 50MB。チェックサムを確かめてから置く） |
 | `PY status <キャラ名>` | 作業フォルダの場所と、どの絵・どの指示文があるかを出す |
 | `PY draw <キャラ名> <番号>...` | Codex に描かせる。番号を並べると同時に走る（独立な絵は並べてよい）。1 枚 1〜2.5 分、7 分で打ち切り。やり直すと、前の絵は `_tries/` に残る。緑の背景に重ねた絵が `_check/` に出る |
+| `PY prep <キャラ名> <番号>... [--bg auto\|green\|magenta\|blue]` | 外部・内蔵の画像生成（Antigravity など）向けに、見本画像・指示文・`job.json` だけを `_jobs/j<番号>/` へ用意する（Codex は起動しない）。透過が必要な番号には **透過 PNG 優先**の案内を付け、透過出力できないツール向けのフォールバック背景色も `00_base`（無ければ `src`）の色分布から自動選択する |
+| `PY ingest <キャラ名> <番号>=<画像>... [--bg …] [--size WxH] [--force-key]` | 外部・内蔵の画像生成で作った絵を作業フォルダの正式な名前へ取り込む（透過 PNG は透過を優先維持し透明縁ノイズのみ整理、非透過は単色クロマキー透過抜き・デスピル・サイズ合わせ。市松模様や縦横比違いは止める。成功してから既存絵を `_tries/` へ退避し、`_check/v_*.png` を出力） |
 | `PY upscale <キャラ名>` | まだ拡大していない絵を 3 倍にする（大きく描かせた絵は拡大しない） |
 | `PY fidelity <キャラ名> [モデル名 または key]` | 元の絵・`00_base`・モデルの正面を、同じ大きさで並べる（`_check/fidelity.png`）。モデルがまだ無ければ、元の絵と `00_base` だけ。`key` と書くと、髪のキービジュアルの案を並べる。**先に、`char.json` に、頭の範囲 `src_face_box`（元の絵）と `base_face_box`（`00_base`）を書く**（段階 1。書かないと、元の絵は全体のまま、`00_base` は、ひな形の値で切り出される） |
 | `PY fullfit <キャラ名>` | 全身の基準画像（00f）と基準画像（00）の重ね合わせ（倍率と位置）を求める。`_full_fit.json`・`_check/full_fit.png`。`ref` の `from` が `00f_full` の追加の絵は、`PY place` が、これで 00 の座標へ置く |
 | `PY place <キャラ名> [番号...]` | 追加で描かせた絵（揺れ物など。`char.json` の `extras`）を、もとの絵の中の位置へ置く。番号を書かなければ、描けている絵を全部（キーの形のシート = `"sheet": true` の絵は除く）。確認画像は `_check/p_<番号>.png` |
 | `PY face <キャラ名>` | 髪なしの絵から、目（`eye/`）と顔（`face/`）を切り出す |
-| `HD key` / `HD guide <部分>` / `HD draw <部分>` / `HD locks` | 髪を重ねる層で作る（「髪」の章） |
+| `HD key` / `HD guide <部分>` / `HD draw <部分>` / `HD prep` / `HD ingest` / `HD locks` | 髪を重ねる層で作る（「髪」の章。外部・内蔵の画像生成を使うときは `HD prep key` / `HD prep front back [--bg …]` → 生成 → `HD ingest <名前>=<画像>... [--bg …] [--size WxH] [--force-key]`。`prep` でも `HAIR_ONLY`・`HAIR_KEY_N` が効く） |
 | `PY model <キャラ名> [モデル名]` | モデルを書き出す。作業フォルダにある絵を自動で使う。成功したときだけ `models/<モデル名>` を差し替え、`start_<モデル名>.bat` が無ければ作る |
 | `PY audit <キャラ名> [モデル名]` | 各パーツを単体で緑の背景に出す（`_audit/`。顔の小さなパーツを並べた `face_parts.png`、頭の消し跡を強調した `head_diff.png`） |
 | `PY shots <キャラ名> [モデル名]` | 決まった 64 姿勢を撮る（`_shots/`。約 30 秒） |
@@ -187,6 +190,8 @@ Keshin2D/                       このリポジトリ
 ## 流れ
 
 止まる所は 3 か所（1: 基準画像、1b: 髪のキービジュアル 2 案、2: 完成確認）。段階の番号は、実行する順。
+
+> **外部・内蔵の画像生成（Codex CLI を使わない方式）での読み替え**: 本文中の `PY draw <番号>` は `PY prep <番号>` → 画像生成 → `PY ingest <番号>=<画像>` に読み替える（`PY draw --refs-only` で見本を先に見る所も、`PY prep` で同じ見本ができる）。髪の `HD key` は `HD prep key` → 生成 → `HD ingest key_1=<画像> key_2=<画像>` と進め、選んだ案を `hair/src/key.png` に写す（または `HD ingest key=<画像>`）。`HD draw <部分>` は `HD prep <部分>` → 生成 → `HD ingest <層id>=<画像>...` と読み替える（`HAIR_ONLY`・`HAIR_KEY_N` も同様に効く）。
 
 | 段階 | 内容 | 目安の時間（開発中のキャラ `tomari02` での実績） |
 |---|---|---|

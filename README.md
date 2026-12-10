@@ -30,9 +30,11 @@ Keshin2D Unlimited は、ろてじんさんの [Keshin2D](https://github.com/rot
 自分のキャラクターを作る場合は、さらに次のものが必要です（くわしくは [partsgen/README.md](partsgen/README.md)）。
 
 - Python 3.10 以上（`numpy`・`opencv-python`・`pillow`）、Node.js 22 以上
-- **画像生成ができる Codex CLI**（OpenAI。利用には、OpenAI の契約が要ります。Windows の Codex アプリ同梱の物で確かめています）
+- **画像生成ができる環境（次のどちらか 1 つ）**:
+  - **Codex CLI**（OpenAI。利用には OpenAI の契約が要ります。Windows の Codex アプリ同梱の物で確かめています）
+  - **画像生成を内蔵したコーディングエージェント**（Antigravity など。Codex CLI なしで `pipeline.py prep` / `ingest` と `hairdraw.py prep` / `ingest` を使って進められます）
 - Real-ESRGAN（絵の拡大に使います。Vulkan に対応した GPU が要ります。同梱はしていませんが、準備のコマンド 1 つで、配布元から取ってこられます。[partsgen/UPSCALER.md](partsgen/UPSCALER.md)）
-- AI のコーディングエージェント（Claude Code など。作業を進めさせます）
+- AI のコーディングエージェント（Claude Code・Antigravity など。作業を進めさせます）
 
 ## まず同梱のモデルで動かしてみる
 
@@ -148,12 +150,12 @@ http://127.0.0.1:8770/index.html?model=usagi&ui=0&bg=transparent
 
 ## 自分のキャラクターを作る
 
-キャラクターの絵 1 枚から、画像生成（Codex CLI）で、パーツを清書した絵を描かせ、同梱の道具で切り出し・配置して、モデルを書き出します。
+キャラクターの絵 1 枚から、画像生成（Codex CLI、または Antigravity など画像生成を内蔵したエージェント）でパーツを清書した絵を描かせ、同梱の道具で切り出し・配置して、モデルを書き出します。
 
 1. **準備する**
-   [partsgen/README.md](partsgen/README.md) の「準備」のとおりに、Python の環境・Real-ESRGAN・Codex CLI をそろえます（そろったかは、コマンド 1 つで確かめられます）。
+   [partsgen/README.md](partsgen/README.md) の「準備」のとおりに、Python の環境・Real-ESRGAN・画像生成環境（Codex CLI、または Antigravity 等の内蔵画像生成。外部・内蔵方式は表情差分・うさ耳・目口キー・髪の層 `HD ingest`→`HD locks`・WebGL2 表示まで通し確認済み。詳細は [partsgen/README.md](partsgen/README.md)）をそろえます（そろったかは、`pipeline.py check` または `pipeline.py check --backend external` で確かめられます）。
 2. **AI に、絵の場所と名前を渡す**
-   AI のコーディングエージェント（Claude Code など）を、このフォルダで開きます。[partsgen/MASTER_PROMPT.md](partsgen/MASTER_PROMPT.md) の指示文を貼り、**キャラクターの絵の場所と、付けたい名前（英数字）の 2 行だけ**を書き換えて渡します。
+   AI のコーディングエージェント（Claude Code・Antigravity など）を、このフォルダで開きます。[partsgen/MASTER_PROMPT.md](partsgen/MASTER_PROMPT.md) の指示文を貼り、**キャラクターの絵の場所と、付けたい名前（英数字）の 2 行だけ**を書き換えて渡します。
 3. **止まる所で、見て決める**
    基準の絵が、そのキャラに見えるか。髪のデザインの案。動かしたときの感触。この 3 か所で、エージェントが止まって確かめます。あとは、エージェントが進めます。
 

@@ -31,9 +31,11 @@ The control panel and the character-building documents are in Japanese. This pag
 To build your own character you also need the following (details in [partsgen/README.md](partsgen/README.md), Japanese):
 
 - Python 3.10 or later (`numpy`, `opencv-python`, `pillow`) and Node.js 22 or later
-- **A Codex CLI that can generate images** (OpenAI; needs an OpenAI plan. Tested with the one that comes with the Codex app for Windows)
+- **An image-generation backend (either of the following)**:
+  - **Codex CLI** (OpenAI; needs an OpenAI plan. Tested with the one that comes with the Codex app for Windows)
+  - **A coding agent with built-in image generation** (such as Antigravity; runs without Codex CLI via `pipeline.py prep` / `ingest` and `hairdraw.py prep` / `ingest`)
 - Real-ESRGAN for upscaling (needs a Vulkan-capable GPU; not bundled, but one setup command fetches it from its publisher. See [partsgen/UPSCALER.md](partsgen/UPSCALER.md))
-- An AI coding agent such as Claude Code, which carries out the work
+- An AI coding agent such as Claude Code or Antigravity, which carries out the work
 
 ## Try a bundled model first
 
@@ -149,12 +151,12 @@ The sliders under キャラを作る人向け can also be set by name (for examp
 
 ## Make your own character
 
-From one character picture, an image generator (Codex CLI) redraws the parts, and the bundled tools cut them out, place them and export a model.
+From one character picture, an image generator (Codex CLI, or an agent with built-in image generation such as Antigravity) redraws the parts, and the bundled tools cut them out, place them and export a model.
 
 1. **Set up**
-   Follow "準備" (setup) in [partsgen/README.md](partsgen/README.md) to prepare the Python environment, Real-ESRGAN and Codex CLI. One command checks that everything is ready.
+   Follow "準備" (setup) in [partsgen/README.md](partsgen/README.md) to prepare the Python environment, Real-ESRGAN and an image-generation backend (Codex CLI, or built-in/external image generation checked with `pipeline.py check --backend external`; the built-in path has been verified end-to-end through expression extras, ear physics, eye/mouth key shapes, layered hair via `HD ingest`/`HD locks`, and WebGL2 rendering — see [partsgen/README.md](partsgen/README.md) for details).
 2. **Give the agent the picture and a name**
-   Open an AI coding agent (such as Claude Code) in this folder. Paste the prompt in [partsgen/MASTER_PROMPT.md](partsgen/MASTER_PROMPT.md) and change **only two lines: the path of the picture and the name you want (letters and digits)**.
+   Open an AI coding agent (such as Claude Code or Antigravity) in this folder. Paste the prompt in [partsgen/MASTER_PROMPT.md](partsgen/MASTER_PROMPT.md) and change **only two lines: the path of the picture and the name you want (letters and digits)**.
 3. **Decide at the stops**
    The agent stops for you at three points: whether the base picture looks like your character, which hair design to use, and how it feels when it moves. It does the rest.
 
