@@ -39,6 +39,62 @@ MIME_TYPES = {
 }
 
 
+def _sha256_short(path, length=16):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while True:
+            chunk = f.read(65536)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()[:length]
+
+
+class AssetVersioner:
+    """Computes a stable content hash over index.html + js/*.js, auto-refreshing if any file mtime changes."""
+    def __init__(self, web_root):
+        self.web_root = os.path.abspath(web_root)
+        self.lock = threading.Lock()
+        self._stamp = None
+        self._ver = "1"
+        self._etag_cache = {}  # path -> (mtime_ns, size, etag)
+
+    def js_version(self):
+        js_dir = os.path.join(self.web_root, "js")
+        files = []
+        idx = os.path.join(self.web_root, "index.html")
+        if os.path.isfile(idx):
+            files.append(idx)
+        if os.path.isdir(js_dir):
+            for fn in sorted(os.listdir(js_dir)):
+                if fn.endswith((".js", ".mjs")):
+                    files.append(os.path.join(js_dir, fn))
+        stamp = tuple((p, os.stat(p).st_mtime_ns, os.stat(p).st_size) for p in files)
+        with self.lock:
+            if stamp == self._stamp:
+                return self._ver
+            h = hashlib.sha256()
+            for p, _, _ in stamp:
+                h.update(os.path.relpath(p, self.web_root).encode("utf-8"))
+                with open(p, "rb") as f:
+                    h.update(f.read())
+            self._stamp = stamp
+            self._ver = h.hexdigest()[:12]
+            return self._ver
+
+    def file_etag(self, full_path):
+        st = os.stat(full_path)
+        key = (st.st_mtime_ns, st.st_size)
+        with self.lock:
+            cached = self._etag_cache.get(full_path)
+            if cached and cached[0] == key:
+                return cached[1]
+        etag = f'"{_sha256_short(full_path, 16)}"'
+        with self.lock:
+            self._etag_cache[full_path] = (key, etag)
+        return etag
+
+
 class SecureStore:
     def __init__(self, data_dir, args):
         self.data_dir = os.path.abspath(data_dir)
@@ -72,6 +128,7 @@ class SecureStore:
                         "nonce": base64.b64decode(km["nonce_b64"]),
                         "aad": km["aad"],
                         "bundle": bp,
+                        "ver": _sha256_short(bp, 16),
                         "label": entry.get("label") or km.get("label") or nm,
                     }
                     self.models_list.append({"name": nm, "label": self.keys[nm]["label"]})
@@ -92,6 +149,7 @@ class SecureStore:
                     "nonce": base64.b64decode(km["nonce_b64"]),
                     "aad": km["aad"],
                     "bundle": bp,
+                    "ver": _sha256_short(bp, 16),
                     "label": km.get("label") or nm,
                 }
                 self.models_list.append({"name": nm, "label": self.keys[nm]["label"]})
@@ -109,7 +167,7 @@ class SecureStore:
             dq.append(now)
             return True
 
-    def issue_session(self, model_name, client_nonce_b64, ip):
+    def issue_session(self, model_name, client_nonce_b64, ip, have_ver=""):
         if model_name not in self.keys:
             return None
         try:
@@ -128,17 +186,22 @@ class SecureStore:
         raw = entry["key"] + entry["nonce"]
         masked = bytes(a ^ b for a, b in zip(raw, pad))
 
-        token = secrets.token_hex(20)
-        now = time.monotonic()
-        with self.lock:
-            # Prune expired tokens
-            dead = [k for k, v in self.tokens.items() if v[1] < now]
-            for k in dead:
-                del self.tokens[k]
-            self.tokens[token] = (model_name, now + 20.0, ip)
+        cached_hit = bool(have_ver and have_ver == entry["ver"])
+        token = ""
+        if not cached_hit:
+            token = secrets.token_hex(20)
+            now = time.monotonic()
+            with self.lock:
+                # Prune expired tokens
+                dead = [k for k, v in self.tokens.items() if v[1] < now]
+                for k in dead:
+                    del self.tokens[k]
+                self.tokens[token] = (model_name, now + 20.0, ip)
 
         return {
             "token": token,
+            "cached": cached_hit,
+            "ver": entry["ver"],
             "salt": base64.b64encode(salt).decode("ascii"),
             "payload": base64.b64encode(masked).decode("ascii"),
             "aad": entry["aad"],
@@ -160,6 +223,8 @@ class SecureStore:
 
 
 def make_handler(store, web_root):
+    versioner = AssetVersioner(web_root)
+
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -251,7 +316,8 @@ def make_handler(store, web_root):
 
             model_name = str(data.get("model") or store.default_model)
             c_nonce = str(data.get("clientNonce") or "")
-            sess = store.issue_session(model_name, c_nonce, ip)
+            have_ver = str(data.get("haveVer") or "").strip()
+            sess = store.issue_session(model_name, c_nonce, ip, have_ver=have_ver)
             if not sess:
                 return self.send_err(404, "Model unavailable")
             return self.send_json(200, sess)
@@ -312,12 +378,44 @@ def make_handler(store, web_root):
 
             ext = os.path.splitext(full)[1].lower()
             ctype = MIME_TYPES.get(ext, "application/octet-stream")
-            with open(full, "rb") as f:
-                body = f.read()
+            qs = parse_qs(parsed.query)
+
+            if rel == "index.html":
+                asset_v = versioner.js_version()
+                with open(full, "rb") as f:
+                    html = f.read().decode("utf-8")
+                inject = f'<script>window.__K2D_V="{asset_v}";</script>\n<script type="module">'
+                html = html.replace('<script type="module">', inject, 1)
+                body = html.encode("utf-8")
+                etag = f'"{hashlib.sha256(body).hexdigest()[:16]}"'
+                cache_ctrl = "no-cache"
+            else:
+                etag = versioner.file_etag(full)
+                if ext in (".js", ".mjs") and qs.get("v"):
+                    cache_ctrl = "public, max-age=31536000, immutable"
+                elif ext in (".js", ".mjs", ".html"):
+                    cache_ctrl = "no-cache"
+                else:
+                    cache_ctrl = "public, max-age=604800"
+                body = None
+
+            inm = (self.headers.get("If-None-Match") or "").strip()
+            if inm and (inm == etag or inm == "W/" + etag):
+                self.send_response(304)
+                self.send_header("ETag", etag)
+                self.send_header("Cache-Control", cache_ctrl)
+                self.end_headers()
+                return
+
+            if body is None:
+                with open(full, "rb") as f:
+                    body = f.read()
+
             self.send_response(200)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store" if ext in (".html", ".js", ".mjs") else "public, max-age=86400")
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", cache_ctrl)
             self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
             self.wfile.write(body)
