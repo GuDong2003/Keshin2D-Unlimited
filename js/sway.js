@@ -21,6 +21,12 @@ export function setupSway(env) {
     side:  { k: 135, c: 6.2, gain: 0.76, grav: 0.22, z: 0.70, turn: 1.25, drag: 0.65, seed: 2.7 },
     back:  { k: 95,  c: 5.2, gain: 0.85, grav: 0.28, z: -0.75, turn: 1.30, drag: 0.75, seed: 4.3 },
   };
+  // model.hairSway（書かなければ前と同じ）: 按发束组微调弹簧刚度/阻尼/增益（如柔化中间刘海使其更轻盈灵动）
+  if (model && model.hairSway && typeof model.hairSway === 'object') {
+    for (const grp of ['bangs', 'side', 'back']) {
+      if (model.hairSway[grp] && typeof model.hairSway[grp] === 'object') Object.assign(CLUMP_SWAY[grp], model.hairSway[grp]);
+    }
+  }
   // w2 は毛先の速さ（毛先もばねにして、行きすぎてから戻る）。by・wy は上下のはずみ
   for (const k in SWAY) Object.assign(SWAY[k], { phi: 0, w: 0, phi2: 0, w2: 0, by: 0, wy: 0, seed: Math.random() * 10, yv: 0, ys: 0 });
   // 房（レイヤー）ごとのばね。種類ごとの値（SWAY）を元に、速さ・止まりやすさ・大きさを少しずつ変えた、別々のばねを持たせる
@@ -59,15 +65,40 @@ export function setupSway(env) {
   // このエンジンの「独立した瞳のレイヤー」向けに書き直したもの。
   const TAU = Math.PI * 2;
   const smoother = (t) => t * t * t * (t * (t * 6 - 15) + 10);
+  // model.puruTune（書かなければ前と同じ）: 果冻眼触发时机与弹跳波形微调（例如睁眼即刻触发、去预缩空等、叠加高光纵弹初速）
+  const PTU = model && model.puruTune && typeof model.puruTune === 'object' ? model.puruTune : null;
+  const pArm = PTU && typeof PTU.arm === 'number' ? PTU.arm : 0.4;
+  const pOpen = PTU && typeof PTU.open === 'number' ? PTU.open : 0.94;
+  const pAnt = PTU && typeof PTU.ant === 'number' ? PTU.ant : 0.04;
+  const pSwell = PTU && typeof PTU.swell === 'number' ? PTU.swell : 0.082;
+  const pLate = PTU && typeof PTU.late === 'number' ? PTU.late : 0.026;
+  const pFollow = PTU && typeof PTU.follow === 'number' ? PTU.follow : 38;
+  const pKickY = PTU && typeof PTU.kickY === 'number' ? PTU.kickY : 0;
+  const pBoost = PTU && typeof PTU.boost === 'number' ? PTU.boost : 1;
+  const pFreq = PTU && typeof PTU.freq === 'number' ? PTU.freq : 1;
+  const pDecay = PTU && typeof PTU.decay === 'number' ? PTU.decay : 4.2;
   function puruXY(dt, out) {
     out[0] = out[1] = 0;
     if (dt < 0 || dt > 0.95) return;
-    const ANT = 0.04, SWELL = 0.082;                      // 縮む予備動作 40ms、ふくらむ 82ms
-    if (dt < ANT) { out[0] = out[1] = -smoother(dt / ANT) * 0.16; return; }
-    if (dt < ANT + SWELL) { const e = smoother((dt - ANT) / SWELL); out[0] = lerp(-0.16, 0.22, e); out[1] = lerp(-0.16, 0.42, e); return; }
-    const bt = dt - (ANT + SWELL), decay = Math.exp(-bt * 4.2);
-    out[0] = decay * (Math.cos(TAU * bt * 4.0) * 0.78 + Math.sin(TAU * bt * 6.9 + 0.25) * 0.22) * 0.21;
-    out[1] = decay * (Math.cos(TAU * bt * 5.0 + 0.08) * 0.8 + Math.sin(TAU * bt * 8.3 + 0.65) * 0.2) * 0.39;
+    if (pAnt <= 0) {
+      // 即刻果冻弹跳：睁眼瞬间直接起跳（体积守恒的纵伸横缩 → 清脆多周期衰减余振）
+      if (dt < pSwell) {
+        const e = smoother(dt / Math.max(pSwell, 0.005));
+        out[0] = -0.24 * pBoost * e;
+        out[1] = 0.46 * pBoost * e;
+        return;
+      }
+      const bt = dt - pSwell, decay = Math.exp(-bt * pDecay);
+      out[0] = -decay * (Math.cos(TAU * bt * 4.4 * pFreq) * 0.80 + Math.sin(TAU * bt * 7.6 * pFreq) * 0.20) * 0.30 * pBoost;
+      out[1] = decay * (Math.cos(TAU * bt * 5.2 * pFreq) * 0.82 + Math.sin(TAU * bt * 8.8 * pFreq) * 0.18) * 0.56 * pBoost;
+      return;
+    }
+    const ANT = pAnt, SWELL = pSwell;                      // 縮む予備動作 40ms、ふくらむ 82ms
+    if (dt < ANT) { out[0] = out[1] = -smoother(dt / ANT) * 0.16 * pBoost; return; }
+    if (dt < ANT + SWELL) { const e = smoother((dt - ANT) / SWELL); out[0] = lerp(-0.16, 0.22, e) * pBoost; out[1] = lerp(-0.16, 0.42, e) * pBoost; return; }
+    const bt = dt - (ANT + SWELL), decay = Math.exp(-bt * pDecay);
+    out[0] = decay * (Math.cos(TAU * bt * 4.0 * pFreq) * 0.78 + Math.sin(TAU * bt * 6.9 * pFreq + 0.25) * 0.22) * 0.21 * pBoost;
+    out[1] = decay * (Math.cos(TAU * bt * 5.0 * pFreq + 0.08) * 0.8 + Math.sin(TAU * bt * 8.3 * pFreq + 0.65) * 0.2) * 0.39 * pBoost;
   }
   const forcedPuru = q.has('puruT') ? +q.get('puruT') : null;   // 確認用: ぷるんを、合図から決まった秒数の所で止める
   ST.eyeRest = 1;       // 今の表情での「開いた目」の開き（細めた表情でも、開ききったことが分かるように）
@@ -80,7 +111,7 @@ export function setupSway(env) {
   // 位置のゆれは、視線が動いたとき・頭が動いたときに、ばねを弾く
   function stepEyeJig(dt, dv, dvy, time) {
     const steps = Math.max(1, Math.ceil(dt / 0.008)), h = dt / steps, amt = tune.sway * USER.sway / 1.5, ts = time / 1000;
-    const follow = 1 - Math.exp(-dt * 38);
+    const follow = 1 - Math.exp(-dt * pFollow);
     const camSync = CAM_SYNC && ST.mode === 'camera';
     if (camSync) {
       const opR = Math.min(eyes.R.open, 1), opL = Math.min(eyes.L.open, 1), opAvg = (opR + opL) * 0.5, opMin = Math.min(opR, opL);
@@ -89,14 +120,18 @@ export function setupSway(env) {
       else if (camPuru.armed && opAvg >= 0.88 * ST.eyeRest && opMin >= 0.72 * ST.eyeRest && ts - camPuru.lastT > 0.35) {
         camPuru.armed = false; camPuru.lastT = ts;
         eyes.R.jig.t0 = ts; eyes.L.jig.t0 = ts;
+        if (pKickY) { eyes.R.jig.vy -= pKickY * USER.puru; eyes.L.jig.vy -= pKickY * USER.puru; }
       }
     } else camPuru.armed = false;
     for (const key of ['R', 'L']) {
-      const e = eyes[key], j = e.jig, late = !camSync && key === 'L';   // 画面右の目は 26ms 遅らせ、少し小さく揺らす（左右がそろいすぎないように。カメラで puruCamSync のときは、そろえる）
+      const e = eyes[key], j = e.jig, late = !camSync && key === 'L';   // 画面右の目はわずかに遅らせ、少し小さく揺らす（左右がそろいすぎないように）
       const op = Math.min(e.open, 1);
       if (!camSync) {
-        if (op < 0.4 * ST.eyeRest) j.armed = true;
-        else if (j.armed && op >= 0.94 * ST.eyeRest) { j.armed = false; j.t0 = ts + (late ? 0.026 : 0); }
+        if (op < pArm * ST.eyeRest) j.armed = true;
+        else if (j.armed && op >= pOpen * ST.eyeRest) {
+          j.armed = false; j.t0 = ts + (late ? pLate : 0);
+          if (pKickY) j.vy -= pKickY * USER.puru * (late ? 0.94 : 1);
+        }
       }
       if (forcedPuru !== null) { puruXY(forcedPuru, puruTmp); j.px = puruTmp[0]; j.py = puruTmp[1]; j.sh = 0; }
       else {

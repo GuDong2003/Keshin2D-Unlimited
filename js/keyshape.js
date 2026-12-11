@@ -11,7 +11,7 @@
 // 下の肌が透けて、切り替わりの途中でまつげが薄くなる。
 
 export function setupKeyShapes(env) {
-  const { gl, model, byName, eyes, makeTexture, makeMesh, drawRaw, clamp, lerp, sstep } = env;
+  const { gl, model, byName, eyes, makeTexture, makeMesh, drawRaw, clamp, lerp, sstep, WHITE, pose } = env;
   const out = [0, 0];
 
   // ---- 目 ----------------------------------------------------------------------
@@ -321,6 +321,257 @@ export function setupKeyShapes(env) {
       gl.bindBuffer(gl.ARRAY_BUFFER, m.pb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, d);
     };
     km.draw = () => { for (const nm of names) { const q = K[nm]; if (q.wi > 0.004) { place(q); drawRaw(q.mesh, q.tex, q.wi); } } };
+
+    // ---- 九轴真 3D 马蹄形口腔与上下牙弓（model.mouth3d，含外立面 + 咬合面 + 舌侧内壁 + 深度排序）----
+    const M3 = model.mouth3d && typeof model.mouth3d === 'object' ? model.mouth3d : null;
+    if (M3 && WHITE && pose) {
+      const mkGrid = (nx, ny) => {
+        const nv = (nx + 1) * (ny + 1), pos = new Float32Array(nv * 2), uv = new Float32Array(nv * 2), idx = [];
+        for (let c = 0; c <= nx; c++) {
+          const u = c / nx;
+          for (let r = 0; r <= ny; r++) {
+            const v = c * (ny + 1) + r;
+            uv[v * 2] = u; uv[v * 2 + 1] = r / ny;
+            if (c < nx && r < ny) idx.push(v, v + ny + 1, v + 1, v + 1, v + ny + 1, v + ny + 2);
+          }
+        }
+        return { nx, ny, mesh: makeMesh(pos, uv, new Uint16Array(idx)) };
+      };
+      // 真 3D 马蹄牙弓动态面片网格（每节 3 面: 外立面 / 咬合顶底面 / 舌侧内壁，逐帧按 3D 深度 z 从后到前排序）
+      const mkJawMesh = (ns) => {
+        const nq = ns * 3, nv = nq * 4, pos = new Float32Array(nv * 2), uv = new Float32Array(nv * 2), idx = new Uint16Array(nq * 6);
+        for (let i = 0; i < nq; i++) {
+          const v = i * 4, o = i * 6;
+          idx[o] = v; idx[o + 1] = v + 1; idx[o + 2] = v + 2;
+          idx[o + 3] = v; idx[o + 4] = v + 2; idx[o + 5] = v + 3;
+        }
+        const mesh = makeMesh(pos, uv, idx);
+        const quads = [];
+        for (let i = 0; i < nq; i++) quads.push({ z: 0, p: new Float32Array(8), t: new Float32Array(8) });
+        return { ns, nq, mesh, quads, ring: new Float32Array((ns + 1) * 4 * 3) };
+      };
+      const cavGrid = mkGrid(NC, 2);
+      const loadLayerTex = (nm) => (nm && byName[nm] && byName[nm].img ? makeTexture(byName[nm].img) : null);
+      const tBack = loadLayerTex(M3.back || '口内_奥');
+      const tTongue = loadLayerTex(M3.tongue || '口内_舌');
+      const tLower = loadLayerTex(M3.lower || '口内_下歯');
+      const tUpper = loadLayerTex(M3.upper || '口内_上歯');
+      if (tBack || tTongue || tLower || tUpper) {
+        const gBack = tBack ? mkGrid(8, 3) : null;
+        const gTongue = tTongue ? mkGrid(12, 4) : null;
+        const NS = 24;
+        const jLower = tLower ? mkJawMesh(NS) : null;
+        const jUpper = tUpper ? mkJawMesh(NS) : null;
+        const hwRef = Math.max(20, 0.5 * (K.closed.xb - K.closed.xa));
+        const sampleCurve = (arr, u) => {
+          const f = clamp(u, 0, 1) * (N - 1), i0 = Math.min(Math.floor(f), N - 2);
+          return lerp(arr[i0], arr[i0 + 1], f - i0);
+        };
+        const uploadPos = (m) => { gl.bindBuffer(gl.ARRAY_BUFFER, m.pb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, m.pos); };
+        const uploadUV = (m) => { gl.bindBuffer(gl.ARRAY_BUFFER, m.ub); gl.bufferSubData(gl.ARRAY_BUFFER, 0, m.uv); };
+
+        // 3D 口腔旋转投影（Rx(pitchEff) * Ry(yawEff) + 轻透视，z > 0 朝镜头）
+        const proj3 = (x3, y3, z3, zPiv, sy, cy, sp, cp, cx, yMid, o3) => {
+          const dz = z3 - zPiv;
+          const x1 = x3 * cy + dz * sy;
+          const z1 = -x3 * sy + dz * cy;
+          const y2 = y3 * cp - z1 * sp;
+          const z2 = y3 * sp + z1 * cp;
+          const pr = clamp(1 / (1 - z2 / 340), 0.76, 1.16);
+          group.apply(cx + x1 * pr, yMid + y2 * pr, out);
+          o3[0] = out[0]; o3[1] = out[1]; o3[2] = z2;
+        };
+
+        // 构建并按 3D 深度 z 从后到前排序整副 U 形马蹄牙弓（返回切分在 zSplit 前后的索引计数）
+        const buildJaw = (J, opt, cx, yMid, sy, cy, sp, cp, zPiv) => {
+          const ns = J.ns, ring = J.ring, o3 = [0, 0, 0];
+          const angMax = opt.archAng, rx = opt.rx, rz = opt.rz, zFront = opt.zFront;
+          const yGum = opt.yGum, yTip = opt.yTip, thkFront = opt.thkFront, thkBack = opt.thkBack;
+          // 4 条沿马蹄脊线的 3D 顶点轨: 0=外牙龈, 1=外牙缘, 2=内牙缘(咬合内缘), 3=内牙龈
+          for (let i = 0; i <= ns; i++) {
+            const u = i / ns, s = u * 2 - 1, as = Math.abs(s);
+            const th = s * angMax, sn = Math.sin(th), cs = Math.cos(th);
+            // 后槽牙端（|s|>0.7）略向内微收形成真实 U 形马蹄槽
+            const xOut = rx * sn;
+            const zOut = zFront - rz * (1 - cs);
+            const thk = lerp(thkFront, thkBack, sstep(0.26, 0.72, as));
+            // 指向马蹄内侧的法向（前牙向 -z，两侧磨牙向 ∓x）
+            const nx = -sn, nz = -cs;
+            const xIn = xOut + nx * thk;
+            const zIn = zOut + nz * thk;
+            // 后槽牙牙冠略矮且更圆润；上排两侧 s≈±0.36 处带水密 3D 尖俏可爱白狐小虎牙（八重歯）
+            const hScale = 1 - 0.12 * sstep(0.52, 1.0, as);
+            const fang = opt.isUpper ? (opt.fangDrop || 0) * Math.exp(-Math.pow(Math.abs(as - 0.36) / 0.052, 1.75)) : 0;
+            const yT = lerp(yGum, yTip, hScale) + fang;
+            const base = i * 12;
+            proj3(xOut, yGum, zOut, zPiv, sy, cy, sp, cp, cx, yMid, o3);
+            ring[base] = o3[0]; ring[base + 1] = o3[1]; ring[base + 2] = o3[2];
+            proj3(xOut, yT, zOut, zPiv, sy, cy, sp, cp, cx, yMid, o3);
+            ring[base + 3] = o3[0]; ring[base + 4] = o3[1]; ring[base + 5] = o3[2];
+            proj3(xIn, yT - fang * 0.55, zIn, zPiv, sy, cy, sp, cp, cx, yMid, o3);
+            ring[base + 6] = o3[0]; ring[base + 7] = o3[1]; ring[base + 8] = o3[2];
+            proj3(xIn, yGum, zIn, zPiv, sy, cy, sp, cp, cx, yMid, o3);
+            ring[base + 9] = o3[0]; ring[base + 10] = o3[1]; ring[base + 11] = o3[2];
+          }
+          const isUp = opt.isUpper;
+          // 贴图 UV 分区: 外立面 v=[0.01..0.49] (上牙: 0.01=牙龈 0.49=牙缘/虎牙尖; 下牙: 0.01=牙缘 0.49=牙龈)
+          //              咬合面 v=[0.54..0.97] (0.54=外缘 0.97=内缘); 舌侧内壁复用咬合内侧深影带 v=[0.74..0.98]
+          const vOuterGum = isUp ? 0.01 : 0.49, vOuterTip = isUp ? 0.49 : 0.01;
+          let qi = 0;
+          const pushQ = (a, b, c, d, u0, u1, v0, v1, zBias) => {
+            const qd = J.quads[qi++];
+            qd.p[0] = ring[a]; qd.p[1] = ring[a + 1];
+            qd.p[2] = ring[b]; qd.p[3] = ring[b + 1];
+            qd.p[4] = ring[c]; qd.p[5] = ring[c + 1];
+            qd.p[6] = ring[d]; qd.p[7] = ring[d + 1];
+            qd.t[0] = u0; qd.t[1] = v0;
+            qd.t[2] = u1; qd.t[3] = v0;
+            qd.t[4] = u1; qd.t[5] = v1;
+            qd.t[6] = u0; qd.t[7] = v1;
+            qd.z = 0.25 * (ring[a + 2] + ring[b + 2] + ring[c + 2] + ring[d + 2]) + zBias;
+          };
+          for (let i = 0; i < ns; i++) {
+            const b0 = i * 12, b1 = (i + 1) * 12, u0 = i / ns, u1 = (i + 1) / ns;
+            // 1) 舌侧内壁 (内牙龈 -> 内牙缘)
+            pushQ(b0 + 9, b1 + 9, b1 + 6, b0 + 6, u0, u1, 0.98, 0.72, -1.2);
+            // 2) 咬合顶/底面 (外牙缘 -> 内牙缘，俯视下后槽牙与仰视上后槽牙的核心立体面！)
+            pushQ(b0 + 3, b1 + 3, b1 + 6, b0 + 6, u0, u1, 0.54, 0.96, 0.3);
+            // 3) 外立面 (外牙龈 -> 外牙缘，含前牙与白狐小虎牙！)
+            pushQ(b0, b1, b1 + 3, b0 + 3, u0, u1, vOuterGum, vOuterTip, 1.2);
+          }
+          // 按 3D 深度 z 从远到近排序（画家算法）
+          J.quads.sort((a, b) => a.z - b.z);
+          const pos = J.mesh.pos, uv = J.mesh.uv;
+          for (let i = 0; i < J.nq; i++) {
+            const qd = J.quads[i], o = i * 8;
+            pos.set(qd.p, o); uv.set(qd.t, o);
+          }
+          uploadPos(J.mesh); uploadUV(J.mesh);
+        };
+
+        const drawJawRange = (J, tex, alpha, qStart, qCount) => {
+          if (qCount <= 0 || alpha <= 0.003) return;
+          drawRaw(J.mesh, tex, alpha, qStart * 6, qCount * 6);
+        };
+
+        km.has3d = true;
+        km.drawMask = () => {
+          const ia = sstep(0.025, 0.16, km.openAmt);
+          if (ia <= 0.004) return;
+          const d = cavGrid.mesh.pos;
+          for (let c = 0; c <= NC; c++) {
+            const u = c / NC;
+            let x = cur.xa + (cur.xb - cur.xa) * u;
+            if (c === 0) x += 0.5;
+            else if (c === NC) x -= 0.5;
+            const Uy = sampleCurve(cur.U, u), Ly = Math.max(sampleCurve(cur.Lo, u), Uy);
+            const ins = Math.min(1.0, (Ly - Uy) * 0.12);
+            const ys = [Uy + ins, 0.5 * (Uy + Ly), Ly - ins];
+            for (let r = 0; r <= 2; r++) {
+              group.apply(x, ys[r], out);
+              const v = c * 3 + r;
+              d[v * 2] = out[0]; d[v * 2 + 1] = out[1];
+            }
+          }
+          uploadPos(cavGrid.mesh);
+          drawRaw(cavGrid.mesh, WHITE, ia);
+        };
+
+        km.drawInterior = () => {
+          const ia = sstep(0.025, 0.16, km.openAmt);
+          if (ia <= 0.004) return;
+          const cx = 0.5 * (cur.xa + cur.xb), hw = Math.max(12, 0.5 * (cur.xb - cur.xa));
+          const mid = (N - 1) >> 1, yUm = cur.U[mid], yLm = cur.Lo[mid];
+          const yMid = 0.5 * (yUm + yLm), openH = Math.max(4, yLm - yUm);
+          const sinY = pose.sinY || 0, sinP = pose.sinP || 0;
+          // 适度放大口腔内部 3D 透视旋转，使 19°~21° 偏头俯仰时能清晰看到后槽牙与 U 形咬合面
+          const yawEff = clamp(sinY * (M3.yawBoost ?? 1.75), -0.78, 0.78);
+          const pitchEff = clamp(sinP * (M3.pitchBoost ?? 1.65), -0.68, 0.62);
+          const sy = Math.sin(yawEff), cy = Math.cos(yawEff), sp = Math.sin(pitchEff), cp = Math.cos(pitchEff);
+          const zPiv = M3.zPivot ?? -10;
+          const rx = lerp(hwRef * 0.80, hw * 0.84, 0.52) * (M3.archW ?? 1.0);
+          const rz = M3.archDepth ?? 44.0;
+          const angMax = M3.archAng ?? 1.76;
+
+          // 1) 深层柔暖玫瑰口腔背景（随 9 轴轻移，完全铺满 MOUTH 遮罩）
+          if (gBack) {
+            const d = gBack.mesh.pos, padX = Math.max(20, hw * 0.35), padY = Math.max(18, openH * 0.35);
+            const sxB = -14 * sinY, syB = 12 * sinP;
+            for (let c = 0; c <= gBack.nx; c++) {
+              const u = c / gBack.nx, px = lerp(cur.xa - padX, cur.xb + padX, u) + sxB;
+              for (let r = 0; r <= gBack.ny; r++) {
+                const py = lerp(yUm - padY, yLm + padY, r / gBack.ny) + syB;
+                group.apply(px, py, out);
+                const v = c * (gBack.ny + 1) + r;
+                d[v * 2] = out[0]; d[v * 2 + 1] = out[1];
+              }
+            }
+            uploadPos(gBack.mesh);
+            drawRaw(gBack.mesh, tBack, ia);
+          }
+
+          // 2) 计算下排马蹄牙弓（含前牙 + 咬合顶面 + 两侧后槽牙），并按 3D 舌头深度切分前后两段
+          let zTongueCut = -24;
+          if (jLower) {
+            const loShow = clamp((openH - (M3.lowerThr ?? 24)) * (M3.lowerGain ?? 0.24), 1.5, M3.lowerMax ?? 10.5);
+            const loH = M3.lowerH ?? 20.0;
+            // 低头俯视时下牙弓随下唇微抬，抬头仰视时自然沉入下唇后
+            const yTipLo = openH * 0.5 - loShow;
+            buildJaw(jLower, {
+              isUpper: false, archAng: angMax, rx: rx * 0.94, rz: rz * 0.96, zFront: -8,
+              yGum: yTipLo + loH, yTip: yTipLo, thkFront: 8.5, thkBack: M3.molarThk ?? 15.5,
+            }, cx, yMid, sy, cy, sp, cp, zPiv);
+            // 计算舌头中后部在当前 3D 旋转下的深度，将后槽牙置于舌后、前排下牙置于舌前
+            const oT = [0, 0, 0];
+            proj3(0, yTipLo + 4, -rz * 0.42, zPiv, sy, cy, sp, cp, cx, yMid, oT);
+            zTongueCut = oT[2];
+          }
+          let splitLo = 0;
+          if (jLower) {
+            while (splitLo < jLower.nq && jLower.quads[splitLo].z < zTongueCut) splitLo++;
+            // 2a) 下排深处后槽牙（位于舌头外侧/后方）
+            drawJawRange(jLower, tLower, ia, 0, splitLo);
+          }
+
+          // 3) 3D 柔粉双瓣舌头（真实嵌在下排 U 形马蹄牙弓内部！）
+          if (gTongue) {
+            const d = gTongue.mesh.pos, o3 = [0, 0, 0];
+            const tw = rx * 0.72, yTBase = openH * 0.5 - clamp((openH - 18) * 0.32, 4, 16);
+            for (let c = 0; c <= gTongue.nx; c++) {
+              const u = c / gTongue.nx, s = u * 2 - 1;
+              const x3 = s * tw;
+              for (let r = 0; r <= gTongue.ny; r++) {
+                const vf = r / gTongue.ny; // 0=舌背深处(靠喉), 1=舌尖靠前下牙内侧
+                const z3 = lerp(-rz * 1.05, -14, vf) - 6 * s * s;
+                const archH = Math.sin(Math.PI * vf) * (1 - 0.50 * s * s) * Math.min(13, openH * 0.24);
+                const y3 = yTBase + 5 - archH + vf * 9;
+                proj3(x3, y3, z3, zPiv, sy, cy, sp, cp, cx, yMid, o3);
+                const v = c * (gTongue.ny + 1) + r;
+                d[v * 2] = o3[0]; d[v * 2 + 1] = o3[1];
+              }
+            }
+            uploadPos(gTongue.mesh);
+            drawRaw(gTongue.mesh, tTongue, ia);
+          }
+
+          // 2b) 下排中前牙 + 咬合顶面（干净包在舌头前方与外侧！）
+          if (jLower) drawJawRange(jLower, tLower, ia, splitLo, jLower.nq - splitLo);
+
+          // 4) 上排真 3D 马蹄牙弓（后槽牙 + 咬合底面 + 洁白门牙 + 可爱白狐小虎牙！）
+          if (jUpper) {
+            const upShow = clamp((M3.upperBase ?? 14.0) + (openH - 26) * (M3.upperGain ?? 0.16), 10.5, M3.upperMax ?? 21.0);
+            const upH = M3.upperH ?? 28.0;
+            const yTipUp = -openH * 0.5 + upShow;
+            buildJaw(jUpper, {
+              isUpper: true, archAng: angMax, rx: rx * 1.02, rz: rz, zFront: -5,
+              yGum: yTipUp - upH, yTip: yTipUp, thkFront: 9.0, thkBack: M3.molarThk ?? 15.5,
+              fangDrop: M3.fangDrop ?? 5.5,
+            }, cx, yMid, sy, cy, sp, cp, zPiv);
+            drawJawRange(jUpper, tUpper, ia, 0, jUpper.nq);
+          }
+        };
+      }
+    }
     return km;
   }
 

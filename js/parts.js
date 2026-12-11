@@ -98,17 +98,32 @@ export async function setupParts(env) {
   const ehRef = EH && typeof EH.ref === 'number' ? Math.max(EH.ref, 0.05) : 0.42;
   const ehPow = EH && typeof EH.pow === 'number' ? EH.pow : 1;
   const ehNear = EH && typeof EH.near === 'number' ? EH.near : 0.25;
+  const ehRigid = !!(EH && EH.rigid);
+  const ehAnchorY = EH && typeof EH.anchorY === 'number' ? EH.anchorY : 898;
+  const ehNearIn = EH && typeof EH.nearIn === 'number' ? EH.nearIn : 0;
+  const ehZUp = EH && typeof EH.zUp === 'number' ? EH.zUp : -0.79;
+  const ehZDown = EH && typeof EH.zDown === 'number' ? EH.zDown : 0;
   function earDeform(x, y, out) {
-    const sgn = x < HX ? -1 : 1, Rf = SKIN.R(y) + EDGE_BAND, xe = HX + sgn * Rf;
-    surfMap(SKIN, xe, y, tmp2);                       // その高さでの顔の端の行き先
+    const sgn = x < HX ? -1 : 1;
+    const yRef = ehRigid ? ehAnchorY : y;
+    const Rf = SKIN.R(yRef) + EDGE_BAND, xe = HX + sgn * Rf;
+    surfMap(SKIN, xe, yRef, tmp2);                       // その高さでの顔の端の行き先
     const tl = ST.tiltT * (y - TILT_Y0);                 // 斜めのときの傾きのぶんは、耳の全体に、そのまま足す（先だけ残さない）
-    const D = tmp2[0] - xe - tl, as = Math.abs(pose.sinY);
+    const D = tmp2[0] - xe - ST.tiltT * (yRef - TILT_Y0), as = Math.abs(pose.sinY);
     if (sgn * pose.sinY > 0) {
       const t = clamp(as / ehRef, 0, 1);
       out[0] = x + D - sgn * ehMax * (ehPow === 1 ? t : Math.pow(t, ehPow)) + tl;                // 奥側: 顔の裏へ
+    } else if (ehRigid) {
+      const t = clamp(as / ehRef, 0, 1);
+      out[0] = x + D - sgn * ehNearIn * t + tl;                                                  // 手前側: 剛体で自然に顔側へ回り込む
     } else out[0] = x + D * lerp(1, ehNear, clamp((Math.abs(x - HX) - Rf) / 80, 0, 1)) + tl;     // 手前側: 付け根はついていき、先は残る
-    const earY = pitchY(y, -0.79 * R0 * pose.cosY);      // 耳は軸より後ろ。上を向くと下がり、下を向いても動かない
-    out[1] = earPF > 0 ? lerp(earY, tmp2[1], earPF) : earY;
+    if (ehRigid) {
+      const zP = pose.sinP >= 0 ? ehZUp : ehZDown;
+      out[1] = y + (pitchY(ehAnchorY, zP * R0 * pose.cosY) - ehAnchorY);
+    } else {
+      const earY = pitchY(y, -0.79 * R0 * pose.cosY);    // 耳は軸より後ろ。上を向くと下がり、下を向いても動かない
+      out[1] = earPF > 0 ? lerp(earY, tmp2[1], earPF) : earY;
+    }
     headPose(out);
   }
   // ---- 硬い小物（ヘアピン・ヘッドホン・アンテナ・ピアスなど）: 1 枚の「固い板」として動かす --------------------
@@ -249,8 +264,11 @@ export async function setupParts(env) {
       } };
     }
     if (path === '頭/顔/輪郭') {
-      const isLine = n === '輪郭線';
       const CC = model.chinCover && typeof model.chinCover === 'object' ? model.chinCover : null;
+      const LF = model.lineFade && typeof model.lineFade === 'object' ? model.lineFade : null;
+      const LFA = model.lineFadeArc && typeof model.lineFadeArc === 'object' ? model.lineFadeArc : null;
+      const lfSpec = LF ? [LF.chin, LF.jawL, LF.jawR].find((s) => s && s.layer === n) : null;
+      const isLine = n === '輪郭線' || n.startsWith('輪郭線_') || !!lfSpec;
       const isChin = !!(CC && n === CC.layer);
       const p = skinPart(n === '輪郭ベース' || isLine || isChin ? NONE : FACE);
       p.cell = isLine || isChin ? 20 : 24;
@@ -259,6 +277,36 @@ export async function setupParts(env) {
         surfMap(S, x, y, out);
         headPose(out);
       };
+      if (LFA && n === (LFA.layer || '輪郭線')) {
+        const rJaw = typeof LFA.rJaw === 'number' ? LFA.rJaw : 280;
+        const y0 = typeof LFA.y0 === 'number' ? LFA.y0 : 945;
+        const y1 = typeof LFA.y1 === 'number' ? LFA.y1 : 1005;
+        const p0 = typeof LFA.p0 === 'number' ? LFA.p0 : 0.04;
+        const p1 = typeof LFA.p1 === 'number' ? LFA.p1 : 0.19;
+        const yaw0 = typeof LFA.yaw0 === 'number' ? LFA.yaw0 : 0.06;
+        const yaw1 = typeof LFA.yaw1 === 'number' ? LFA.yaw1 : 0.27;
+        const chinW = typeof LFA.chinW === 'number' ? LFA.chinW : 0.36;
+        const jawW = typeof LFA.jawW === 'number' ? LFA.jawW : 0.36;
+        const jawPos = typeof LFA.jawPos === 'number' ? LFA.jawPos : 0.72;
+        const feath = typeof LFA.feather === 'number' ? LFA.feather : 0.28;
+        const mn = typeof LFA.min === 'number' ? LFA.min : 0;
+        p.fadeMap = new Float32Array([(L.x - HX) / rJaw, L.w / rJaw, (L.y - y0) / Math.max(1, y1 - y0), L.h / Math.max(1, y1 - y0)]);
+        const faOut = new Float32Array(4);
+        p.fadeArc = () => {
+          const up = sstep(p0, p1, pose.sinP);
+          const yw = sstep(yaw0, yaw1, Math.abs(pose.sinY));
+          const amt = clamp(Math.max(up, yw), 0, 1) * (1 - mn);
+          if (amt <= 0.001) { faOut[0] = 0; faOut[1] = 0; faOut[2] = feath; faOut[3] = 0; return faOut; }
+          const dir = pose.sinY < 0 ? 1 : -1;
+          const wYaw = yw / Math.max(1e-4, up + yw);
+          const jPos = lerp(jawPos + 0.16, jawPos, yw);
+          faOut[0] = dir * jPos * wYaw;
+          faOut[1] = lerp(chinW, jawW, wYaw) + jawPos * 0.52 * Math.min(up, yw);
+          faOut[2] = feath;
+          faOut[3] = amt;
+          return faOut;
+        };
+      }
       if (isChin) {
         const p0 = typeof CC.pitch0 === 'number' ? CC.pitch0 : 0.05;
         const p1 = typeof CC.pitch1 === 'number' ? CC.pitch1 : 0.16;
@@ -266,6 +314,28 @@ export async function setupParts(env) {
         const y1 = typeof CC.yaw1 === 'number' ? CC.yaw1 : 0.25;
         const base = typeof CC.base === 'number' ? CC.base : 0;
         p.alpha = () => clamp(Math.max(base, sstep(p0, p1, pose.sinP), sstep(y0, y1, Math.abs(pose.sinY))), 0, 1);
+      } else if (lfSpec) {
+        const mn = typeof lfSpec.min === 'number' ? lfSpec.min : 0;
+        if (lfSpec === LF.chin) {
+          const p0 = typeof lfSpec.p0 === 'number' ? lfSpec.p0 : 0.04;
+          const p1 = typeof lfSpec.p1 === 'number' ? lfSpec.p1 : 0.14;
+          p.alpha = () => clamp(lerp(1, mn, sstep(p0, p1, pose.sinP)), 0, 1);
+        } else {
+          // jawL = viewer's right jaw (fades when turning LEFT, sinY < 0); jawR = viewer's left jaw (fades when turning RIGHT, sinY > 0)
+          const dir = lfSpec === LF.jawL ? -1 : 1;
+          const y0 = typeof lfSpec.y0 === 'number' ? lfSpec.y0 : 0.08;
+          const y1 = typeof lfSpec.y1 === 'number' ? lfSpec.y1 : 0.21;
+          p.alpha = () => clamp(lerp(1, mn, sstep(y0, y1, pose.sinY * dir)), 0, 1);
+        }
+      }
+      const YS = model.yawShow && model.yawShow[n];
+      if (YS && typeof YS === 'object') {
+        const dir = typeof YS.dir === 'number' ? YS.dir : 1;
+        const y0 = typeof YS.y0 === 'number' ? YS.y0 : -0.03;
+        const y1 = typeof YS.y1 === 'number' ? YS.y1 : 0.06;
+        const mn = typeof YS.min === 'number' ? YS.min : 0;
+        const a0 = p.alpha || one;
+        p.alpha = () => a0() * clamp(lerp(mn, 1, sstep(y0, y1, pose.sinY * dir)), 0, 1);
       }
       return p;
     }

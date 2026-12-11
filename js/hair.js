@@ -40,10 +40,10 @@ export function setupHair(env) {
     const grp = SWAY[k.g] ? k.g : 'bangs';
     const s = k.shared ? SWAY[grp] : k.sync ? clumpSync(grp) : swayInst(grp, true, typeof k.strand === 'number' ? { strand: k.strand } : null);
     const AMP = typeof k.amp === 'number' ? k.amp : 1;
-    const u = clamp((k.tip[0] - HX) / (1.15 * R0), -1, 1), t0 = back ? 0.08 : 0.20, ph = SWAY_INST.length * 1.3;
+    const u = clamp((k.tip[0] - HX) / (1.15 * R0), -1, 1), t0 = typeof k.t0 === 'number' ? k.t0 : (back ? 0.08 : 0.20), ph = SWAY_INST.length * 1.3;
     const span = len * 1.35, step = span / CL_N;
     // 振れ角の上限（ラジアン）。前髪はコンパクトに、横髪・後ろ髪も形を壊さない範囲でコシのある揺れに
-    const AMAX = k.g === 'bangs' ? 0.26 : k.g === 'side' ? 0.42 : 0.46, IN_MAX = 0.09, sgIn = k.g === 'side' ? (u < 0 ? -1 : 1) : 0;
+    const AMAX = typeof k.amax === 'number' ? k.amax : (k.g === 'bangs' ? 0.26 : k.g === 'side' ? 0.42 : 0.46), IN_MAX = 0.09, sgIn = k.g === 'side' ? (u < 0 ? -1 : 1) : 0;
     const tab = new Float32Array((CL_N + 1) * 3);                     // 軸の上の点ごとの（軸方向の位置、直角方向の位置、向き）
     // hairWrap 用: 房の左右のまん中（頭の中心線から）と、その奥行き
     const wcx = L.x + L.w / 2 - HX, wz = -0.5 * R0 * Math.sqrt(Math.max(0, 1 - (wcx / (1.75 * R0)) ** 2));

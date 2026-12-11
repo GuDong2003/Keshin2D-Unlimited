@@ -1,7 +1,7 @@
 // 描画（配置の変更・コマごとの姿勢の計算・描く）。avatar.js から分けた（Unlimited のリファクタリングの段階 1。中身は変えていない）。
 // env: avatar.js の値と関数（$・BODY_BOTTOM・BODY_FEET・BODY_Y・DEG・EYE_L・EYE_R・FACE・HIP_STATIC・MODEL_NAME・NONE・PARAMS・PIV・ST・TAU・TILT_K・U・USER・VIEW・body・bodyT・brows・cheeks・clamp・cur・drawRaw・draws・ex・eyes・gl・keyMouth・keyMouthStep・lerp・makeLayer・maskFbo・maskTex・model・mouth・nose・pFace・pWhiteL・pWhiteR・parts・pin・pose・q・setBlend・setMask・stepSway・tmp・tune・uploadPos・view）
 export function setupRender(env) {
-  const { $, BODY_BOTTOM, BODY_FEET, BODY_Y, DEG, EYE_L, EYE_R, FACE, HIP_STATIC, MODEL_NAME, NONE, PARAMS, PIV, ST, TAU, TILT_K, U, USER, VIEW, body, bodyT, brows, cheeks, clamp, cur, drawRaw, draws, ex, eyes, gl, keyMouth, keyMouthStep, lerp, makeLayer, maskFbo, maskTex, model, mouth, nose, pFace, pWhiteL, pWhiteR, parts, pin, pose, q, setBlend, setMask, stepSway, tmp, tune, uploadPos, view, watermark } = env;
+  const { $, BODY_BOTTOM, BODY_FEET, BODY_Y, DEG, EYE_L, EYE_R, FACE, HIP_STATIC, MODEL_NAME, MOUTH, NONE, PARAMS, PIV, ST, TAU, TILT_K, U, USER, VIEW, body, bodyT, brows, cheeks, clamp, cur, drawRaw, draws, ex, eyes, gl, keyMouth, keyMouthStep, lerp, makeLayer, maskFbo, maskTex, model, mouth, nose, pFace, pWhiteL, pWhiteR, parts, pin, pose, q, setBlend, setMask, stepSway, tmp, tune, uploadPos, view, watermark } = env;
   // ---- 配置（位置と大きさ）をマウスで変える ------------------------------------
   //   ドラッグ: 位置を動かす / ホイール: カーソルの場所を中心に大きさを変える / ダブルクリック: 初期の配置に戻す
   // 配置はモデルごとにブラウザへ保存する。URL で cx・cy・zoom を指定したとき（確認用の撮影など）は、保存した配置を使わない
@@ -172,6 +172,10 @@ export function setupRender(env) {
     gl.colorMask(true, false, false, false); drawRaw(pFace.mesh, pFace.tex, 1, pFace.sc);
     gl.colorMask(false, true, false, false); drawRaw(pWhiteR.mesh, pWhiteR.tex, pWhiteR.alpha(), pWhiteR.sc);
     gl.colorMask(false, false, true, false); drawRaw(pWhiteL.mesh, pWhiteL.tex, pWhiteL.alpha(), pWhiteL.sc);
+    if (keyMouth && keyMouth.has3d && keyMouth.openAmt > 0.005) {
+      gl.colorMask(false, false, false, true);
+      keyMouth.drawMask();
+    }
     gl.colorMask(true, true, true, true);
     gl.blendEquation(gl.FUNC_ADD);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -180,7 +184,15 @@ export function setupRender(env) {
     // --- 本描画 ---
     gl.clear(gl.COLOR_BUFFER_BIT);
     for (const d of draws) {
-      if (d.mouth) { setBlend(false); makeLayer(keyMouth.draw, FACE, NONE); continue; }
+      if (d.mouth) {
+        setBlend(false);
+        if (keyMouth.has3d && keyMouth.openAmt > 0.005) {
+          setMask(FACE, MOUTH);
+          keyMouth.drawInterior();
+        }
+        makeLayer(keyMouth.draw, FACE, NONE);
+        continue;
+      }
       if (d.keyEye) {   // キーの形の目: 下まつげ・二重の線を重ねてから、まつげ（キーの絵を重みで足した 1 枚）を重ねる
         const ke = eyes[d.keyEye].ke, free = tune.lash > 0 ? NONE : FACE;
         if (d.over) { if (ST.showHair) makeLayer(() => ke.drawLash(0), free, NONE, d.over); continue; }
@@ -198,7 +210,13 @@ export function setupRender(env) {
       setBlend(L.blend === 'multiply');
       setMask(p.lashFree && tune.lash > 0 ? NONE : p.sel1, p.sel2);   // まつげは、顔の輪郭の外へ出てよい（白目と瞳は、顔の中だけ）
       if (d.tint) gl.uniform3fv(U.uTint, d.tint);
+      if (p.fadeArc) {
+        const fa = p.fadeArc();
+        gl.uniform4fv(U.uFadeMap, p.fadeMap);
+        gl.uniform4fv(U.uFadeArc, fa);
+      }
       drawRaw(p.mesh, p.tex, a, p.sc);
+      if (p.fadeArc) gl.uniform4f(U.uFadeArc, 0, 0, 0.25, 0);
       if (d.tint) gl.uniform3f(U.uTint, 1, 1, 1);
     }
     // WebGL 全屏自动滚动水印（在角色帧末尾直接合成到画布）

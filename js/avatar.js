@@ -231,7 +231,7 @@ const { CLUMPS, CLUMP_DEF, HAIR_SHELL, HAT_SWAY, bangsGroup, clumpPart, clumpPos
 const { PHYS, PHYS_BY_LAYER, PHYS_SLIDERS, physPart, stepPhys } = (await import('./physics.js?v=' + JS_V)).setupPhysics({
   DEG, HX, SHELL, SKIN, USER, body, bodyT, byName, clamp, forcedSway, hairPose, headPose, lerp, makeFrame: (...a) => makeFrame(...a), model,
   pinFrame: (n) => pinFrame(n), pose, q, sstep, surfMap, get exprName() { return ST.exprName; }, get headVX() { return ST.headVX; },
-  get idle() { return ST.idle; }, get pin() { return pin; },
+  get idle() { return ST.idle; }, get mouthOpen() { return Math.max(cur.mouthOpen || 0, kmVow.vol || 0); }, get pin() { return pin; },
 });
 // ---- レイヤーごとの動かし方（目・眉・肌・体の部品、硬い小物の板、髪飾りの目と脚の屈伸の読み込み、classify） は parts.js
 const { cheeks, classify, makeFrame, nose, pin, pinFrame, stepPinEyes } = await (await import('./parts.js?v=' + JS_V)).setupParts({
@@ -245,7 +245,7 @@ const { mouth } = (await import('./mouth.js?v=' + JS_V)).setupMouth({
   FIT_Z, MOUTH_LEAD_FIT, MOUTH_ROUND, R0, makeGroup, model,
 });
 // ---- キーの形で動く目・口（model.json の keyEye・keyMouth。js/keyshape.js）------------
-const KS = (model.keyEye || model.keyMouth) ? (await import('./keyshape.js?v=' + JS_V)).setupKeyShapes({ gl, model, byName, eyes, makeTexture, makeMesh, drawRaw: (m, t, a) => drawRaw(m, t, a), clamp, lerp, sstep }) : null;
+const KS = (model.keyEye || model.keyMouth) ? (await import('./keyshape.js?v=' + JS_V)).setupKeyShapes({ gl, model, byName, eyes, makeTexture, makeMesh, drawRaw: (m, t, a, f, c) => drawRaw(m, t, a, null, f, c), clamp, lerp, sstep, WHITE, pose }) : null;
 if (KS && model.keyEye) for (const k of ['R', 'L']) eyes[k].ke = KS.makeKeyEye(k);
 const keyMouth = KS && model.keyMouth ? KS.makeKeyMouth(mouth.group) : null;
 // 口のキーの重みの決め方（表情 → 口パク → 手動の「口の開き」の順に重ねる）
@@ -328,6 +328,12 @@ function addPart(L) {
   const faceDiff = diffs.filter((p) => p.sel2 === NONE);
   let mouthDone = false, diffDone = false;
   const browParts = [];
+  const earOverParts = [];
+  const earOverFace = !!(model.earHide && model.earHide.overFace);
+  const earOverThr = earOverFace && typeof model.earHide.overThr === 'number' ? Math.max(0, model.earHide.overThr) : 0;
+  const earOverAnchor = earOverFace
+    ? LAYERS.reduce((acc, L) => (L.name === '輪郭ベース' || L.name === '輪郭線' || L.name.startsWith('輪郭線_') ? L.name : acc), '輪郭ベース')
+    : null;
   const keyDone = {};
   for (const L of LAYERS) {
     if (L.path.startsWith('表情差分')) continue;
@@ -340,7 +346,16 @@ function addPart(L) {
     if (L.path === '頭/前髪' && !diffDone) { diffDone = true; for (const p of faceDiff) draws.push({ p }); }   // 差分は眉の上・前髪（いちばん下のレイヤー）の下
     const p = addPart(L);
     if (!p) continue;
-    draws.push({ p });
+    if (earOverFace && L.path === '頭/耳') {
+      const sgn = L.x + L.w / 2 < HX ? -1 : 1;
+      draws.push({ p, alpha: () => (sgn * pose.sinY >= -earOverThr ? p.alpha() : 0) });
+      earOverParts.push({ p, sgn });
+    } else {
+      draws.push({ p });
+    }
+    if (earOverAnchor && L.name === earOverAnchor && earOverParts.length) {
+      for (const e of earOverParts) draws.push({ p: e.p, alpha: () => (e.sgn * pose.sinY < -earOverThr ? e.p.alpha() : 0) });
+    }
     if (L.name === 'ハイライト1R') for (const d of irisDiff('R')) draws.push({ p: d });
     if (L.name === 'ハイライト1L') for (const d of irisDiff('L')) draws.push({ p: d });
     if (L.path === '頭/顔/眉毛') browParts.push(p);
@@ -391,7 +406,7 @@ resize();
 
 function setMask(s1, s2) { gl.uniform4fv(U.uSel1, s1); gl.uniform4fv(U.uSel2, s2); }
 let lastSc = false;
-function drawRaw(mesh, tex, alpha, sc) {
+function drawRaw(mesh, tex, alpha, sc, first, count) {
   if (alpha <= 0.003) return;
   if (sc) {
     gl.uniform1i(U.uScramble, 1);
@@ -407,7 +422,7 @@ function drawRaw(mesh, tex, alpha, sc) {
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, tex);
   gl.bindVertexArray(mesh.vao);
-  gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
+  gl.drawElements(gl.TRIANGLES, count || mesh.count, gl.UNSIGNED_SHORT, (first || 0) * 2);
 }
 function setBlend(multiply) {
   gl.uniform1i(U.uMode, multiply ? 1 : 0);
@@ -421,7 +436,7 @@ const MV = model.view || {};
 const VIEW = { cx: +(q.get('cx') || MV.cx || 1500), cy: +(q.get('cy') || MV.cy || 1010), half: 1060 / +(q.get('zoom') || MV.zoom || 1) };
 // ---- 配置（位置と大きさ）をマウスで変える は render.js
 const { F, render } = (await import('./render.js?v=' + JS_V)).setupRender({
-  $, BODY_BOTTOM, BODY_FEET, BODY_Y, DEG, EYE_L, EYE_R, FACE, HIP_STATIC, MODEL_NAME, NONE, PARAMS, PIV, ST, TAU, TILT_K, U, USER, VIEW, body,
+  $, BODY_BOTTOM, BODY_FEET, BODY_Y, DEG, EYE_L, EYE_R, FACE, HIP_STATIC, MODEL_NAME, MOUTH, NONE, PARAMS, PIV, ST, TAU, TILT_K, U, USER, VIEW, body,
   bodyT, brows, cheeks, clamp, cur, drawRaw, draws, ex, eyes, gl, keyMouth, keyMouthStep, lerp, makeLayer, maskFbo, maskTex, model, mouth,
   nose, pFace, pWhiteL, pWhiteR, parts, pin, pose, q, setBlend, setMask, stepSway, tmp, tune, uploadPos, view, watermark,
 });

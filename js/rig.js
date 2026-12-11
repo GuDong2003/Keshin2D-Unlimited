@@ -106,6 +106,13 @@ export function setupRig(env) {
   // 頭を、先に上下へ回してから左右へ回す（頭を立体として回す）と、高さ y の点は、奥行きが (y − 支点)·sinP だけ変わり、横へ (y − 支点)·sinP·sinY ずれる。
   // 支点は、あご先（あご先は、上下を向いても、ほぼ動かさない。首とのつなぎ目も変わらない）。強さ TILT_K は、目安の大きさに合わせた（剛体の 0.6 倍）
   const TILT_K = q.has('tiltK') ? +q.get('tiltK') : 0.6, TILT_Y0 = FACE_TOP + FACE_H - 1;
+  // model.pitchTaper（書かなければ無し = 前と同じ）: 抬头（pose.sinP > 0）时将耳根以上脸部平滑向中线收窄，模拟仰视透视
+  const PT = model.pitchTaper && typeof model.pitchTaper === 'object' ? {
+    up: typeof model.pitchTaper.up === 'number' ? model.pitchTaper.up : 0.45,
+    nearBoost: typeof model.pitchTaper.nearBoost === 'number' ? model.pitchTaper.nearBoost : 0.9,
+    yTop: typeof model.pitchTaper.yTop === 'number' ? model.pitchTaper.yTop : 540,
+    yBot: typeof model.pitchTaper.yBot === 'number' ? model.pitchTaper.yBot : 890,
+  } : null;
   ST.tiltT = 0;                           // 今の姿勢の傾き（高さ 1 あたりの、横のずれ）。毎フレーム、姿勢と一緒に決める
   const sm = [0, 0];
   function surfMap(S, x, y, out) {
@@ -137,7 +144,13 @@ export function setupRig(env) {
     const topW = S.crown ? 1 - sstep(FACE_TOP + 0.06 * FACE_H, FACE_TOP + 0.41 * FACE_H, y) : 0;
     const crownX = sg * as * R0 * topW * 0.2;
     // (3) 奥側の端のふくらみ: 奥を向いた側は頬の丸みが輪郭になるので、少し外へ出る（最大 +0.11R）
-    out[0] = HX + u * R + over + z * sY + sg * (R + S.band) * ((1 - pose.cosY) * near + S.bulge(y) * as * far * (1 - topW) + fdG * (1 - topW)) + crownX + ST.tiltT * (y - TILT_Y0);
+    let baseDx = u * R + over;
+    if (PT && S.crown && pose.sinP > 0 && y < PT.yBot) {
+      const wUp = 1 - sstep(PT.yTop, PT.yBot, y);
+      const tap = clamp(PT.up * pose.sinP * wUp * (1 + PT.nearBoost * as * near), 0, 0.32);
+      baseDx *= 1 - tap;
+    }
+    out[0] = HX + baseDx + z * sY + sg * (R + S.band) * ((1 - pose.cosY) * near + S.bulge(y) * as * far * (1 - topW) + fdG * (1 - topW)) + crownX + ST.tiltT * (y - TILT_Y0);
     out[1] = pitchY(y, zP * pose.cosY);
   }
   // 上下の回転。軸は目の高さ。上を向くと手前（奥行き +）は上がり、後ろ（耳）は下がる
