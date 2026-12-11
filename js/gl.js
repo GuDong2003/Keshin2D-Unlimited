@@ -1,11 +1,11 @@
 // WebGL（シェーダ・テクスチャ・メッシュ）。avatar.js から分けた（Unlimited のリファクタリングの段階 1。中身は変えていない）。
 // env: avatar.js の値と関数（$・status）
 export function setupGL(env) {
-  const { $, status } = env;
+  const { $, status, t } = env;
   // ---- WebGL -----------------------------------------------------------------
   const view = $('#view');
   const gl = view.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: true });
-  if (!gl) { status('WebGL2 が使えません'); throw new Error('no webgl2'); }
+  if (!gl) { status(t ? t('status.noWebGL') : 'WebGL2 が使えません'); throw new Error('no webgl2'); }
   const prog = (() => {
     const sh = (type, src) => {
       const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);

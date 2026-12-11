@@ -1,7 +1,8 @@
 // 入力（マウス・Webカメラ・マイクの口パク・口パクデモ・デモのひとり芝居・自動のまばたきと視線）。avatar.js から分けた（Unlimited のリファクタリングの段階 1。中身は変えていない）。
 // env: avatar.js の値と関数（$・DEG・EXPR・EXPR_TEST・JS_V・MODEL_NAME・PARAMS・ST・TAU・URLSET・USER・YAW_TEST・body・clamp・cur・eyeTune・keyMouth・kmVow・lerp・model・q・smoother・sstep・status・target）、そのときの値（getter）: setExpr・setMode
 export async function setupInput(env) {
-  const { $, DEG, EXPR, EXPR_TEST, JS_V, MODEL_NAME, PARAMS, ST, TAU, URLSET, USER, YAW_TEST, body, clamp, cur, eyeTune, keyMouth, kmVow, lerp, model, q, smoother, sstep, status, target } = env;
+  const { $, DEG, EXPR, EXPR_TEST, JS_V, MODEL_NAME, PARAMS, ST, TAU, URLSET, USER, YAW_TEST, body, clamp, cur, eyeTune, i18n, keyMouth, kmVow, lerp, model, q, smoother, sstep, status, target } = env;
+  const { t } = i18n;
   // ---- 入力: マウス / デモ / Webカメラ / マイク / 自動まばたき ----------------
   const mouse = { x: 0, y: 0 };
   ST.previewT0 = -1;   // 「ためしに動かす」を始めた時刻（秒。-1 = していない）
@@ -97,7 +98,7 @@ export async function setupInput(env) {
         : await trk.mp.HandLandmarker.createFromOptions(trk.files, { baseOptions: { modelAssetPath: MP_HAND, delegate: 'GPU' }, runningMode: 'VIDEO', numHands: 2 });
     } catch (err) {
       console.error(err);
-      status((kind === 'body' ? '体' : '手') + 'の読み取りを開始できませんでした: ' + err.message);
+      status(t('status.trkFail', { kind: t(kind === 'body' ? 'cam.body' : 'cam.hand'), err: err.message }));
     } finally {
       trk.loading[kind] = false;
     }
@@ -117,8 +118,8 @@ export async function setupInput(env) {
   };
   ST.resetTrack = () => { ST.setTrack('face', true); ST.setTrack('body', false); ST.setTrack('hand', false); };
   async function startCamera() {
-    if (ST.camReady) { status('カメラで追従中'); return; }
-    status('カメラとモデルを準備中…');
+    if (ST.camReady) { status(t('status.camReady')); return; }
+    status(t('status.camPrep'));
     // 準備の最中に、もう 1 回呼ばれても、2 重に始めない。2 重に始めると、先の再生が打ち切られて（AbortError）、
     // 動かし方がマウスへ戻るのに、あとの準備が終わって「カメラで追従中」と出る（URL の mode=camera で起きた。起動時に setMode が 2 回呼ばれる）
     if (ST.camStarting) return;
@@ -149,11 +150,11 @@ export async function setupInput(env) {
       ST.camReady = true;
       document.body.classList.add('cam-live');   // 確認の小窓は、カメラのときだけ出る（CSS の body.mode-camera.cam-live）
       // 準備の間に、ほかの動かし方へ切り替えられていたら、表示は出さない（次に Web カメラを押したとき、すぐ始まる）
-      if (ST.mode === 'camera') status('カメラで追従中');
+      if (ST.mode === 'camera') status(t('status.camReady'));
     } catch (err) {
       console.error(err);
       if (ST.mode === 'camera') env.setMode('mouse');
-      status('カメラを開始できませんでした: ' + err.message);
+      status(t('status.camFail', { err: err.message }));
     } finally {
       ST.camStarting = false;
     }
@@ -189,14 +190,14 @@ export async function setupInput(env) {
     if (T.face && face) drawMarks(face, pv.con, pv.pts, COL.face, 2.6);
     if (T.hand && ST.hands) for (const h of ST.hands) drawMarks(h, pv.handCon, HAND_PTS, COL.hand, 3);
     // 上: 速さと、読み取りにかかった時間（重さの目安）。その下: 見つからない物・準備中の物
-    g.font = '22px "Segoe UI", "Yu Gothic UI", sans-serif'; g.textBaseline = 'top';
+    g.font = '22px -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", "Yu Gothic UI", sans-serif'; g.textBaseline = 'top';
     g.fillStyle = '#8a90a2';
-    g.fillText(pv.fps + ' FPS・読み取り ' + Math.round(trk.ms) + ' ms', 14, 12);
+    g.fillText(t('status.pvFps', { fps: pv.fps, ms: Math.round(trk.ms) }), 14, 12);
     const msg = [];
-    if (!T.face && !T.body && !T.hand) msg.push('トラッキングが選ばれていません');
-    if (T.face && !face) msg.push('顔が見つかりません');
-    if (T.body) msg.push(!trk.body ? '体を準備中…' : !ST.pose ? '体が見つかりません' : '');
-    if (T.hand) msg.push(!trk.hand ? '手を準備中…' : !ST.hands ? '手が見つかりません' : '');
+    if (!T.face && !T.body && !T.hand) msg.push(t('status.pvNone'));
+    if (T.face && !face) msg.push(t('status.pvNoFace'));
+    if (T.body) msg.push(!trk.body ? t('status.pvBodyLoad') : !ST.pose ? t('status.pvNoBody') : '');
+    if (T.hand) msg.push(!trk.hand ? t('status.pvHandLoad') : !ST.hands ? t('status.pvNoHand') : '');
     g.fillStyle = '#c0605a';
     let y = 40; for (const m of msg) if (m) { g.fillText(m, 14, y); y += 27; }
   }
@@ -267,9 +268,9 @@ export async function setupInput(env) {
   // 絵の線を、閉じた口のまん中の線から縦に伸び縮み・横に伸び縮み・上下にずらす。
   // 初期値は model.json の keyMouthShapes（char.json の同じ名前）。書かなければ、倍率 1・ずれ 0 = 前と同じ形
   const KM_SHAPE_KEYS = [
-    { key: 'open', label: '開き（倍率）', min: 0.4, max: 1.6 },
-    { key: 'width', label: '幅（倍率）', min: 0.6, max: 1.4 },
-    { key: 'y', label: '上下の位置', min: -1, max: 1 },
+    { key: 'open', label: '開き（倍率）', i18nKey: 'km.open', min: 0.4, max: 1.6 },
+    { key: 'width', label: '幅（倍率）', i18nKey: 'km.width', min: 0.6, max: 1.4 },
+    { key: 'y', label: '上下の位置', i18nKey: 'km.y', min: -1, max: 1 },
   ];
   const KM_SHAPE = {}, KM_SHAPE_KEY = MODEL_NAME + '.keyMouthShapes.v1';
   for (const v of LS.VOWELS) KM_SHAPE[v] = Object.assign({ open: 1, width: 1, y: 0 }, (model.keyMouthShapes || {})[v] || {});
@@ -306,7 +307,7 @@ export async function setupInput(env) {
       ST.lip = await LS.startLipSync(lipSet);
       ST.micOn = true;
     } catch (err) {
-      status('マイクを開始できませんでした: ' + err.message);
+      status(t('status.micFail', { err: err.message }));
       $('#mic').checked = false;
     }
   }

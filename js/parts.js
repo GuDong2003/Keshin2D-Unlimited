@@ -92,14 +92,23 @@ export async function setupParts(env) {
   }
 
   // 耳（ピアスの板も、付け根で同じ動きを使う）
+  const earPF = typeof model.earPitchFollow === 'number' ? clamp(model.earPitchFollow, 0, 1) : 0;
+  const EH = model.earHide && typeof model.earHide === 'object' ? model.earHide : null;
+  const ehMax = EH && typeof EH.max === 'number' ? EH.max : 150;
+  const ehRef = EH && typeof EH.ref === 'number' ? Math.max(EH.ref, 0.05) : 0.42;
+  const ehPow = EH && typeof EH.pow === 'number' ? EH.pow : 1;
+  const ehNear = EH && typeof EH.near === 'number' ? EH.near : 0.25;
   function earDeform(x, y, out) {
     const sgn = x < HX ? -1 : 1, Rf = SKIN.R(y) + EDGE_BAND, xe = HX + sgn * Rf;
     surfMap(SKIN, xe, y, tmp2);                       // その高さでの顔の端の行き先
     const tl = ST.tiltT * (y - TILT_Y0);                 // 斜めのときの傾きのぶんは、耳の全体に、そのまま足す（先だけ残さない）
     const D = tmp2[0] - xe - tl, as = Math.abs(pose.sinY);
-    if (sgn * pose.sinY > 0) out[0] = x + D - sgn * 150 * clamp(as / 0.42, 0, 1) + tl;            // 奥側: 顔の裏へ
-    else out[0] = x + D * lerp(1, 0.25, clamp((Math.abs(x - HX) - Rf) / 80, 0, 1)) + tl;         // 手前側: 付け根はついていき、先は残る
-    out[1] = pitchY(y, -0.79 * R0 * pose.cosY);      // 耳は軸より後ろ。上を向くと下がり、下を向いても動かない
+    if (sgn * pose.sinY > 0) {
+      const t = clamp(as / ehRef, 0, 1);
+      out[0] = x + D - sgn * ehMax * (ehPow === 1 ? t : Math.pow(t, ehPow)) + tl;                // 奥側: 顔の裏へ
+    } else out[0] = x + D * lerp(1, ehNear, clamp((Math.abs(x - HX) - Rf) / 80, 0, 1)) + tl;     // 手前側: 付け根はついていき、先は残る
+    const earY = pitchY(y, -0.79 * R0 * pose.cosY);      // 耳は軸より後ろ。上を向くと下がり、下を向いても動かない
+    out[1] = earPF > 0 ? lerp(earY, tmp2[1], earPF) : earY;
     headPose(out);
   }
   // ---- 硬い小物（ヘアピン・ヘッドホン・アンテナ・ピアスなど）: 1 枚の「固い板」として動かす --------------------
@@ -241,13 +250,23 @@ export async function setupParts(env) {
     }
     if (path === '頭/顔/輪郭') {
       const isLine = n === '輪郭線';
-      const p = skinPart(n === '輪郭ベース' || isLine ? NONE : FACE);
-      p.cell = isLine ? 20 : 24;
+      const CC = model.chinCover && typeof model.chinCover === 'object' ? model.chinCover : null;
+      const isChin = !!(CC && n === CC.layer);
+      const p = skinPart(n === '輪郭ベース' || isLine || isChin ? NONE : FACE);
+      p.cell = isLine || isChin ? 20 : 24;
       const S = n === '頬' ? SHADE : SKIN;   // 顔影は輪郭の形に沿った影なので輪郭と同じ動き。頬の赤みだけ平らに上下させる
       p.deform = (x, y, out) => {
         surfMap(S, x, y, out);
         headPose(out);
       };
+      if (isChin) {
+        const p0 = typeof CC.pitch0 === 'number' ? CC.pitch0 : 0.05;
+        const p1 = typeof CC.pitch1 === 'number' ? CC.pitch1 : 0.16;
+        const y0 = typeof CC.yaw0 === 'number' ? CC.yaw0 : 0.17;
+        const y1 = typeof CC.yaw1 === 'number' ? CC.yaw1 : 0.25;
+        const base = typeof CC.base === 'number' ? CC.base : 0;
+        p.alpha = () => clamp(Math.max(base, sstep(p0, p1, pose.sinP), sstep(y0, y1, Math.abs(pose.sinY))), 0, 1);
+      }
       return p;
     }
     if (path === '頭/顔/鼻') return groupPart(nose, 6);

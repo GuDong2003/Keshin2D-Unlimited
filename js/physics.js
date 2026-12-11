@@ -43,9 +43,9 @@ export function setupPhysics(env) {
   // 揺れ物の全体に一次の変換として掛ける（makeFrame）。点ごとに頭の面へ沿わせないので、硬い物（ヘッドホン・アンテナ・ピアス）の形が曲がらない。
   // 振り子の spec.stiff: true は、弧に曲げず、まっすぐのまま振れる（鎖・ピアス）
   const PHYS_SLIDERS = [
-    { key: 'gain', label: '大きさ', min: 0, max: 3 },
-    { key: 'k', label: '速さ', min: 15, max: 300 },
-    { key: 'c', label: '止まりやすさ', min: 0.5, max: 25 },
+    { key: 'gain', label: '大きさ', i18nKey: 'ph.gain', min: 0, max: 3 },
+    { key: 'k', label: '速さ', i18nKey: 'ph.k', min: 15, max: 300 },
+    { key: 'c', label: '止まりやすさ', i18nKey: 'ph.c', min: 0.5, max: 25 },
   ];
   const PHYS = [], PHYS_BY_ID = {}, PHYS_BY_LAYER = {};
   for (const spec of model.physics || []) {

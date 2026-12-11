@@ -31,6 +31,9 @@ const ST = {};
 // ---- パラメータ ------------------------------------------------------------
 // R / L は PSD の名前どおり「キャラクターから見て」。R が画面の左側に映る
 // パラメータの表（顔・体の動きの値・調整のつまみ・好み・表情）は presets.js
+const i18n = await import('./i18n.js?v=' + JS_V);
+i18n.initLang(q);
+const { t } = i18n;
 const { PARAMS, TUNE, EYE_TUNE, USER_ITEMS, EXPR } = await import('./presets.js?v=' + JS_V);
 const target = {}, cur = {}, tune = {}, eyeTune = {};
 for (const t of EYE_TUNE) eyeTune[t.key] = t.def;
@@ -67,7 +70,7 @@ const MODEL_DIR = 'models/' + MODEL_NAME;
 const model = await (await fetch(MODEL_DIR + '/model.json')).json();
 // 目と口は、キーの形（keyEye・keyMouth）で動かす。無いモデル（もとの Keshin2D の、清書した閉じ目・式で描く口のモデル）は、段階 4 から開けない
 if (!model.keyEye || !model.keyMouth) {
-  status('このモデルは、目と口のキーの形（keyEye・keyMouth）が無いので、開けません。Keshin2D Unlimited の道具（partsgen/tools/pipeline.py model）で書き出し直してください');
+  status(t('status.noKey'));
   throw new Error('model.json に keyEye・keyMouth がありません');
 }
 // モデルごとの調整の初期値（model.json の tune）。あれば既定値を置き換える。「調整を初期値に戻す」もこの値へ戻る
@@ -107,7 +110,7 @@ if (model.keyEye || model.keyMouth) {
 const LAYERS = model.layers;
 const byName = {};
 for (const L of LAYERS) byName[L.name] = L;
-status('画像を読み込み中…');
+status(t('status.loading'));
 await Promise.all(LAYERS.map((L) => new Promise((resolve, reject) => {
   const im = new Image();
   im.onload = () => { L.img = im; resolve(); };
@@ -130,7 +133,7 @@ bakeClip(byName['カーディガン影L'], byName['シャツ']);
 
 // ---- WebGL は gl.js
 const { U, WHITE, gl, gridMesh, makeMesh, makeTexture, stripMesh, uploadAll, uploadPos, view } = (await import('./gl.js?v=' + JS_V)).setupGL({
-  $, status,
+  $, status, t,
 });
 // ---- 頭の立体と姿勢 は rig.js
 const { BODY_BOTTOM, BODY_FEET, BODY_Y, EDGE_BAND, EYE_XZ, FACE_TOP, FIT_Z, HIP_STATIC, HX, MOUTH_LEAD_FIT, MOUTH_ROUND, PIV, R0, SHELL, SKIN, TILT_K, TILT_Y0, body, bodyT, headPose, makeGroup, pitchY, pose, sm, surfMap } = (await import('./rig.js?v=' + JS_V)).setupRig({
@@ -375,13 +378,13 @@ const { F, render } = (await import('./render.js?v=' + JS_V)).setupRender({
 });
 // ---- 入力: マウス / デモ / Webカメラ / マイク / 自動まばたき は input.js
 const { GAZE_SPRING, KM_SHAPE, KM_SHAPE_INIT, KM_SHAPE_KEY, KM_SHAPE_KEYS, LS, P_OF, act, actStop, blink, gazeStep, lipNow, lipSet, mouse, previewMotion, restMouth, startCamera, startMic, stopMic, updateTargets } = await (await import('./input.js?v=' + JS_V)).setupInput({
-  $, DEG, EXPR, EXPR_TEST, JS_V, MODEL_NAME, PARAMS, ST, TAU, URLSET, USER, YAW_TEST, body, clamp, cur, eyeTune, keyMouth, kmVow, lerp, model,
+  $, DEG, EXPR, EXPR_TEST, JS_V, MODEL_NAME, PARAMS, ST, TAU, URLSET, USER, YAW_TEST, body, clamp, cur, eyeTune, i18n, keyMouth, kmVow, lerp, model,
   q, smoother, sstep, status, target, get setExpr() { return setExpr; }, get setMode() { return setMode; },
 });
 // ---- UI は ui.js
 const { secManual, setExpr, setMode } = (await import('./ui.js?v=' + JS_V)).setupUI({
   $, EX_KEYS, HAT_SWAY, IRIS_DIFF, KM_SHAPE, KM_SHAPE_INIT, KM_SHAPE_KEY, KM_SHAPE_KEYS, LAYERS, LS, MODEL_NAME, P_OF,
-  ST, URLSET, USER, VIEW, act, actStop, blink, body, clamp, cur, diffW, ex, exFrom, eyeTune, keyMouth, lipNow, lipSet,
+  ST, URLSET, USER, VIEW, act, actStop, blink, body, clamp, cur, diffW, ex, exFrom, eyeTune, i18n, keyMouth, lipNow, lipSet,
   model, parts, previewMotion, q, restMouth, startCamera, startMic, status, step, stopMic, target, tune, urlNum, get EXPR() { return EXPR; },
   get EYE_TUNE() { return EYE_TUNE; }, get PARAMS() { return PARAMS; }, get PHYS() { return PHYS; },
   get PHYS_BY_LAYER() { return PHYS_BY_LAYER; }, get PHYS_SLIDERS() { return PHYS_SLIDERS; }, get TUNE() { return TUNE; },
