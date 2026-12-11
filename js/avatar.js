@@ -67,6 +67,13 @@ const status = (t) => { $('#status').textContent = t; };
 // 先探测是否为加密展示服务（/api/config）；否则走普通静态 models/<名称>/ 加载，100% 向后兼容
 const { fetchSecureConfig, loadEncryptedModel } = await import('./crypto_loader.js?v=' + JS_V);
 const SECURE_CFG = await fetchSecureConfig();
+if (SECURE_CFG && SECURE_CFG.showcase) {
+  document.body.classList.add('showcase');
+} else {
+  document.body.classList.add('author-ui');
+}
+if (SECURE_CFG && SECURE_CFG.allowCamera === false) document.body.classList.add('no-camera');
+if (SECURE_CFG && SECURE_CFG.allowMic === false) document.body.classList.add('no-mic');
 const MODEL_NAME = (q.get('model') || (SECURE_CFG && SECURE_CFG.defaultModel) || 'usagi').replace(/[^A-Za-z0-9_\-]/g, '');
 const MODEL_DIR = 'models/' + MODEL_NAME;
 const model = SECURE_CFG
