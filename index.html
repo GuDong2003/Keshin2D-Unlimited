@@ -22,9 +22,10 @@
   #view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 
   /* ---- 左侧操作面板 ---- */
-  #ui { position: absolute; top: 12px; left: 12px; width: 312px; max-height: calc(100% - 24px); overflow: auto; scrollbar-width: thin;
+  #ui { position: absolute; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left));
+        width: min(312px, calc(100vw - 24px)); max-height: calc(100% - 24px - env(safe-area-inset-top)); overflow: auto; scrollbar-width: thin;
         background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 14px 15px 15px; box-sizing: border-box;
-        box-shadow: 0 12px 36px rgba(0, 0, 0, .32); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+        box-shadow: 0 12px 36px rgba(0, 0, 0, .32); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); z-index: 15; }
   #ui::-webkit-scrollbar { width: 5px; }
   #ui::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .16); border-radius: 4px; }
   .uihead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; gap: 6px; }
@@ -119,11 +120,17 @@
   #campv .cpvx { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; padding: 0; border-radius: 50%; font-size: 13px; line-height: 1;
                  background: rgba(255, 255, 255, .85); border: 1px solid #c9ceda; color: #555b6b; }
   #campv .cpvx:hover { background: #fff; color: #222; }
-  #showui { position: absolute; top: 12px; left: 12px; width: 38px; height: 38px; padding: 0; border-radius: 50%; display: none; font-size: 16px;
-            background: var(--panel); border: 1px solid var(--line); box-shadow: 0 6px 20px rgba(0, 0, 0, .28); }
+  #showui { position: absolute; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left));
+            width: 40px; height: 40px; padding: 0; border-radius: 50%; display: none; font-size: 17px; line-height: 1; z-index: 20;
+            background: var(--panel); border: 1px solid var(--line2); box-shadow: 0 6px 20px rgba(0, 0, 0, .28);
+            backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
   body:not(.mode-manual) #dirback { display: none; }
   body.noui #ui, body.noui #campv { display: none !important; }
   body.noui.peek:not(.pure) #showui { display: block; }
+  @media (hover: none), (pointer: coarse) {
+    #showui { width: 42px; height: 42px; opacity: .88; }
+    body.noui:not(.pure) #showui { display: block; }
+  }
 </style>
 </head>
 <body class="bg-room">

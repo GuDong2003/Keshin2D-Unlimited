@@ -484,18 +484,24 @@ export function setupUI(env) {
   };
   for (const b of document.querySelectorAll('#bgs button')) b.addEventListener('click', () => setBg(b.dataset.bg));
   setBg('room');
-  // パネルを隠す・出す。隠したあとは、マウスを動かすと、隅に「出す」ボタンが出る（URL の ui=0 で開いたときは、出さない = 配信の画面に写らない）
-  const toggleUi = () => document.body.classList.toggle('noui');
+  // パネルを隠す・出す。隠したあとは、マウス・タップで隅に「出す」ボタンが出る（触屏端末では常駐表示。URL の ui=0 で開いたときは出さない）
+  let peekTimer = 0;
+  const triggerPeek = () => {
+    if (!document.body.classList.contains('noui') || document.body.classList.contains('pure')) return;
+    document.body.classList.add('peek');
+    clearTimeout(peekTimer);
+    peekTimer = setTimeout(() => document.body.classList.remove('peek'), 3000);
+  };
+  const toggleUi = () => {
+    const hidden = document.body.classList.toggle('noui');
+    if (hidden) triggerPeek();
+    else { clearTimeout(peekTimer); document.body.classList.remove('peek'); }
+  };
   $('#hide').addEventListener('click', toggleUi);
   $('#showui').addEventListener('click', toggleUi);
-  {
-    let t = 0;
-    addEventListener('mousemove', () => {
-      if (!document.body.classList.contains('noui')) return;
-      document.body.classList.add('peek'); clearTimeout(t);
-      t = setTimeout(() => document.body.classList.remove('peek'), 2500);
-    });
-  }
+  addEventListener('mousemove', triggerPeek, { passive: true });
+  addEventListener('pointerdown', triggerPeek, { passive: true });
+  addEventListener('touchstart', triggerPeek, { passive: true });
   addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     const el = e.target || {}, tag = el.tagName || '';
