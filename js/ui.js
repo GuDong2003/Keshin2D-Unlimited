@@ -411,7 +411,20 @@ export function setupUI(env) {
     tg.addEventListener('click', () => { open = !open; try { localStorage.setItem(OPEN_KEY, open ? '1' : '0'); } catch (e) { /* 同上 */ } show(); });
     if (!rest.length) tg.parentElement.style.display = 'none';
   }
-  { const nm = $('#modelname'); if (nm) nm.textContent = (SECURE_CFG && SECURE_CFG.title) || MODEL_NAME; }
+  {
+    const br = $('.brand'), nm = $('#modelname');
+    if (SECURE_CFG && SECURE_CFG.brand && br) {
+      br.textContent = SECURE_CFG.brand;
+      if (SECURE_CFG.title) {
+        const sm = document.createElement('small');
+        sm.id = 'modelname';
+        sm.textContent = SECURE_CFG.title;
+        br.appendChild(sm);
+      }
+    } else if (nm) {
+      nm.textContent = (SECURE_CFG && SECURE_CFG.title) || MODEL_NAME;
+    }
+  }
   // モデルを選ぶ欄。models/index.json（{"models": [{"name": フォルダ名, "label": 表示名}, …]}）に 2 体以上あれば、名前の表示の代わりに出す。
   // 展示加密模式下可从 SECURE_CFG.models 切换，或单一展示隐藏下拉
   const modelListPromise = SECURE_CFG && Array.isArray(SECURE_CFG.models)

@@ -13,8 +13,10 @@ import argparse
 import base64
 import hashlib
 import hmac
+import html as html_lib
 import json
 import os
+import re
 import secrets
 import sys
 import threading
@@ -35,6 +37,7 @@ MIME_TYPES = {
     ".wasm": "application/wasm",
     ".task": "application/octet-stream",
     ".svg": "image/svg+xml",
+    ".png": "image/png",
     ".ico": "image/x-icon",
 }
 
@@ -333,7 +336,9 @@ def make_handler(store, web_root):
                     "defaultModel": store.default_model,
                     "models": store.models_list,
                     "showcase": bool(a.showcase),
+                    "brand": a.brand or "",
                     "title": a.title or "",
+                    "siteTitle": a.site_title or "",
                     "allowCamera": not a.no_camera,
                     "allowMic": not a.no_mic,
                     "watermark": {
@@ -364,6 +369,38 @@ def make_handler(store, web_root):
                 self.wfile.write(data)
                 return
 
+            # Optional custom favicon / apple-touch-icon served outside web_root (keeps public repo generic)
+            fav_arg = store.args.favicon or ""
+            if fav_arg and path in ("/favicon.png", "/favicon.ico", "/apple-touch-icon.png"):
+                fav_dir = os.path.dirname(os.path.abspath(fav_arg))
+                cand = os.path.join(fav_dir, path.lstrip("/"))
+                fp = cand if os.path.isfile(cand) else (os.path.abspath(fav_arg) if os.path.isfile(fav_arg) else "")
+                if not fp:
+                    return self.send_err(404, "Not Found")
+                fext = os.path.splitext(fp)[1].lower()
+                fctype = MIME_TYPES.get(fext, "image/png")
+                fetag = versioner.file_etag(fp)
+                fqs = parse_qs(parsed.query)
+                fcc = "public, max-age=31536000, immutable" if fqs.get("v") else "public, max-age=604800"
+                inm = (self.headers.get("If-None-Match") or "").strip()
+                if inm and (inm == fetag or inm == "W/" + fetag):
+                    self.send_response(304)
+                    self.send_header("ETag", fetag)
+                    self.send_header("Cache-Control", fcc)
+                    self.end_headers()
+                    return
+                with open(fp, "rb") as f:
+                    fbody = f.read()
+                self.send_response(200)
+                self.send_header("Content-Type", fctype)
+                self.send_header("Content-Length", str(len(fbody)))
+                self.send_header("ETag", fetag)
+                self.send_header("Cache-Control", fcc)
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                self.wfile.write(fbody)
+                return
+
             # Static allowlist ONLY (strictly blocks /models/, /keys/, /bundles/, /tools/, /.git/, etc.)
             if path == "/":
                 rel = "index.html"
@@ -384,7 +421,29 @@ def make_handler(store, web_root):
                 asset_v = versioner.js_version()
                 with open(full, "rb") as f:
                     html = f.read().decode("utf-8")
-                inject = f'<script>window.__K2D_V="{asset_v}";</script>\n<script type="module">'
+                a = store.args
+                boot_js = f'window.__K2D_V={json.dumps(asset_v)};'
+                if a.site_title:
+                    esc_t = html_lib.escape(a.site_title, quote=True)
+                    html = re.sub(r'<title>.*?</title>', f'<title>{esc_t}</title>', html, count=1, flags=re.S)
+                    html = re.sub(r'(<meta\s+property="og:title"\s+content=")[^"]*(")', rf'\g<1>{esc_t}\g<2>', html, count=1)
+                    boot_js += f'window.__K2D_TITLE={json.dumps(a.site_title, ensure_ascii=False)};'
+                if a.brand:
+                    esc_b = html_lib.escape(a.brand, quote=False)
+                    sub_html = f'<small id="modelname">{html_lib.escape(a.title, quote=False)}</small>' if a.title else ''
+                    html = html.replace(
+                        '<span class="brand">Keshin2D<small id="modelname"></small></span>',
+                        f'<span class="brand">{esc_b}{sub_html}</span>',
+                        1,
+                    )
+                if a.favicon and os.path.isfile(a.favicon):
+                    fav_v = _sha256_short(a.favicon, 10)
+                    icon_tags = (
+                        f'<link rel="icon" type="image/png" href="/favicon.png?v={fav_v}">\n'
+                        f'<link rel="apple-touch-icon" href="/apple-touch-icon.png?v={fav_v}">'
+                    )
+                    html = re.sub(r'<link\s+rel="icon"[^>]*>', icon_tags, html, count=1)
+                inject = f'<script>{boot_js}</script>\n<script type="module">'
                 html = html.replace('<script type="module">', inject, 1)
                 body = html.encode("utf-8")
                 etag = f'"{hashlib.sha256(body).hexdigest()[:16]}"'
@@ -430,7 +489,10 @@ def main():
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8772)
     ap.add_argument("--default-model", default="", help="Default encrypted model name")
-    ap.add_argument("--title", default="", help="Optional header label next to brand")
+    ap.add_argument("--site-title", default="", help="Custom HTML <title> and og:title for the showcase site")
+    ap.add_argument("--brand", default="", help="Custom top-left brand text in the control panel (replaces Keshin2D)")
+    ap.add_argument("--title", default="", help="Optional small subtitle next to brand")
+    ap.add_argument("--favicon", default="", help="Path to custom favicon.png (also serves sibling favicon.ico & apple-touch-icon.png)")
     ap.add_argument("--watermark", default="GuDong226", help="WebGL fullscreen scrolling watermark text (empty to disable)")
     ap.add_argument("--wm-opacity", type=float, default=0.17, help="Watermark opacity 0.05..0.5 (default 0.17)")
     ap.add_argument("--wm-speed", type=float, default=1.0, help="Watermark scroll speed multiplier (default 1.0)")

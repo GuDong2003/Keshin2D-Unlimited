@@ -486,7 +486,7 @@ export function onLangChange(fn) {
 
 export function applyDomLang() {
   document.documentElement.lang = curLang === 'ja' ? 'ja' : 'zh-CN';
-  document.title = t('meta.title');
+  document.title = (typeof window !== 'undefined' && window.__K2D_TITLE) || t('meta.title');
   for (const el of document.querySelectorAll('[data-i18n]')) {
     el.textContent = t(el.dataset.i18n);
   }
