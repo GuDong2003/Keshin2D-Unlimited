@@ -105,6 +105,11 @@
   .sec.main { margin-top: 14px; }
   .foot { margin-top: 12px; }
 
+  /* 展示页精简模式（隐藏作者调参、OBS 导出） */
+  body.showcase .author-only, body.showcase .obs-only { display: none !important; }
+  body.no-camera #modes button[data-mode="camera"], body.no-camera #camopts { display: none !important; }
+  body.no-mic #microw { display: none !important; }
+
   #cam { position: fixed; left: 0; top: 0; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
   #campv { position: absolute; right: 12px; bottom: 12px; width: 200px; display: none; border-radius: 10px; overflow: hidden;
            background: #f7f8fb; border: 1px solid #d5d9e3; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); }
@@ -180,7 +185,7 @@
     <div class="blk" id="p_reset"></div>
   </div></div>
 
-  <div class="sec" data-sec="author"><button class="sechead"><span data-i18n="sec.author">创作者设置</span><small data-i18n="sec.author.sub">精细参数与配置导出</small></button><div class="secbody" id="author">
+  <div class="sec author-only" data-sec="author"><button class="sechead"><span data-i18n="sec.author">创作者设置</span><small data-i18n="sec.author.sub">精细参数与配置导出</small></button><div class="secbody" id="author">
     <div class="hint" style="margin-top:0" data-i18n="author.hint">用于调整角色初始默认参数；日常使用无需展开。</div>
     <div class="row" style="margin-top:8px"><label class="chk"><input type="checkbox" id="hair"> <span data-i18n="author.hair">显示头发（取消勾选可用于检查脸型）</span></label></div>
     <div class="sec" data-sec="manual"><button class="sechead" data-i18n="sec.manual">手动控制（表情・朝向・口型）</button><div class="secbody" id="sliders"></div></div>
@@ -188,8 +193,8 @@
     <div id="sections"></div>
   </div></div>
 
-  <div class="foot"><button id="obsurl" class="wide" data-i18n="obs.copy" data-i18n-title="obs.copy.title" title="生成包含当前画面位置、背景、控制方式与偏好设置的专属链接">复制 OBS 专用链接</button></div>
-  <div id="obsmsg" class="hint"></div>
+  <div class="foot obs-only"><button id="obsurl" class="wide" data-i18n="obs.copy" data-i18n-title="obs.copy.title" title="生成包含当前画面位置、背景、控制方式与偏好设置的专属链接">复制 OBS 专用链接</button></div>
+  <div id="obsmsg" class="hint obs-only"></div>
 </div>
 <button id="showui" data-i18n-title="ui.show.title" title="展开控制面板（按 H 键可切换）">☰</button>
 <script type="module">import('./js/avatar.js?v=' + Date.now());</script>

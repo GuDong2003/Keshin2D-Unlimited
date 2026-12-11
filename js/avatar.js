@@ -64,10 +64,14 @@ ST.mirror = true;
 const status = (t) => { $('#status').textContent = t; };
 
 // ---- 読み込み --------------------------------------------------------------
-// モデルの名前。URL の ?model=名前 で切り替える（models/<名前>/ を読む。既定は usagi）
-const MODEL_NAME = (q.get('model') || 'usagi').replace(/[^A-Za-z0-9_\-]/g, '');
+// 先探测是否为加密展示服务（/api/config）；否则走普通静态 models/<名称>/ 加载，100% 向后兼容
+const { fetchSecureConfig, loadEncryptedModel } = await import('./crypto_loader.js?v=' + JS_V);
+const SECURE_CFG = await fetchSecureConfig();
+const MODEL_NAME = (q.get('model') || (SECURE_CFG && SECURE_CFG.defaultModel) || 'usagi').replace(/[^A-Za-z0-9_\-]/g, '');
 const MODEL_DIR = 'models/' + MODEL_NAME;
-const model = await (await fetch(MODEL_DIR + '/model.json')).json();
+const model = SECURE_CFG
+  ? await loadEncryptedModel(MODEL_NAME, status)
+  : await (await fetch(MODEL_DIR + '/model.json')).json();
 // 目と口は、キーの形（keyEye・keyMouth）で動かす。無いモデル（もとの Keshin2D の、清書した閉じ目・式で描く口のモデル）は、段階 4 から開けない
 if (!model.keyEye || !model.keyMouth) {
   status(t('status.noKey'));
@@ -111,12 +115,14 @@ const LAYERS = model.layers;
 const byName = {};
 for (const L of LAYERS) byName[L.name] = L;
 status(t('status.loading'));
-await Promise.all(LAYERS.map((L) => new Promise((resolve, reject) => {
-  const im = new Image();
-  im.onload = () => { L.img = im; resolve(); };
-  im.onerror = () => reject(new Error('画像を読み込めません: ' + L.src));
-  im.src = MODEL_DIR + '/parts/' + L.src;
-})));
+if (!SECURE_CFG) {
+  await Promise.all(LAYERS.map((L) => new Promise((resolve, reject) => {
+    const im = new Image();
+    im.onload = () => { L.img = im; resolve(); };
+    im.onerror = () => reject(new Error('画像を読み込めません: ' + L.src));
+    im.src = MODEL_DIR + '/parts/' + L.src;
+  })));
+}
 // PSD のクリッピング（服の影はシャツの形で切る）は、動きが同じなので読み込み時に焼き込む
 function bakeClip(L, base) {
   if (!L || !base) return;   // そのレイヤーが無いモデル（体のレイヤーを、別の名前の絵に置き換えたキャラなど）では、何もしない
@@ -132,9 +138,17 @@ bakeClip(byName['カーディガン影R'], byName['シャツ']);
 bakeClip(byName['カーディガン影L'], byName['シャツ']);
 
 // ---- WebGL は gl.js
-const { U, WHITE, gl, gridMesh, makeMesh, makeTexture, stripMesh, uploadAll, uploadPos, view } = (await import('./gl.js?v=' + JS_V)).setupGL({
+const { U, WHITE, gl, gridMesh, makeMesh, makeTexture, prog, stripMesh, uploadAll, uploadPos, view } = (await import('./gl.js?v=' + JS_V)).setupGL({
   $, status, t,
 });
+// ---- WebGL 全屏自动滚动水印（加密展示模式默认开启，也可在普通模式用 ?wm=GuDong226 预览）
+const wmParam = q.get('wm');
+const wmCfg = (SECURE_CFG && SECURE_CFG.watermark)
+  ? SECURE_CFG.watermark
+  : (wmParam && wmParam !== '0' ? { enabled: true, text: wmParam === '1' ? 'GuDong226' : wmParam, opacity: 0.17, speed: 1.0 } : null);
+const watermark = wmCfg && wmCfg.enabled
+  ? (await import('./watermark.js?v=' + JS_V)).setupWatermark({ gl, mainProg: prog, cfg: wmCfg })
+  : null;
 // ---- 頭の立体と姿勢 は rig.js
 const { BODY_BOTTOM, BODY_FEET, BODY_Y, EDGE_BAND, EYE_XZ, FACE_TOP, FIT_Z, HIP_STATIC, HX, MOUTH_LEAD_FIT, MOUTH_ROUND, PIV, R0, SHELL, SKIN, TILT_K, TILT_Y0, body, bodyT, headPose, makeGroup, pitchY, pose, sm, surfMap } = (await import('./rig.js?v=' + JS_V)).setupRig({
   LAYERS, ST, clamp, lerp, model, q, sstep, tune,
@@ -279,12 +293,23 @@ function makeLayer(drawFn, sel1, sel2, alpha = 1) {
 // ---- 描画リストを組む ------------------------------------------------------
 const draws = [];      // 描く順
 const parts = [];      // 毎フレーム頂点を更新するもの
+function buildScramble(sc) {
+  if (!sc || !Array.isArray(sc.map)) return null;
+  const map = new Int32Array(64);
+  for (let i = 0; i < Math.min(sc.map.length, 64); i++) map[i] = sc.map[i];
+  return {
+    grid: new Float32Array([sc.gx, sc.gy, sc.ow / (sc.gx * sc.tw), sc.oh / (sc.gy * sc.th)]),
+    cell: new Float32Array([sc.pad / sc.cw, sc.pad / sc.ch, sc.tw / sc.cw, sc.th / sc.ch]),
+    map,
+  };
+}
 function addPart(L) {
   const p = classify(L);
   if (!p) return null;
   p.L = L;
   p.mesh = gridMesh(L, p.cell);
-  p.tex = makeTexture(L.img);
+  p.sc = buildScramble(L._sc);
+  p.tex = makeTexture(L.img, p.sc ? { scrambled: true } : null);
   p.alpha = p.alpha || one;
   p.sel1 = p.sel1 || NONE; p.sel2 = p.sel2 || NONE;
   parts.push(p);
@@ -321,6 +346,12 @@ function addPart(L) {
 }
 const pFace = parts.find((p) => p.L.name === '輪郭ベース');
 const pWhiteR = parts.find((p) => p.L.name === '白目R'), pWhiteL = parts.find((p) => p.L.name === '白目L');
+// 所有贴图已上传至 GPU，加密模式下立刻释放内存中的 ImageBitmap
+if (SECURE_CFG && typeof ImageBitmap !== 'undefined') {
+  for (const L of LAYERS) {
+    if (L.img instanceof ImageBitmap) { L.img.close(); L.img = null; }
+  }
+}
 
 // ---- マスク用の描画先 ------------------------------------------------------
 const maskTex = gl.createTexture();
@@ -352,8 +383,19 @@ addEventListener('resize', resize);
 resize();
 
 function setMask(s1, s2) { gl.uniform4fv(U.uSel1, s1); gl.uniform4fv(U.uSel2, s2); }
-function drawRaw(mesh, tex, alpha) {
+let lastSc = false;
+function drawRaw(mesh, tex, alpha, sc) {
   if (alpha <= 0.003) return;
+  if (sc) {
+    gl.uniform1i(U.uScramble, 1);
+    gl.uniform4fv(U.uTileGrid, sc.grid);
+    gl.uniform4fv(U.uTileCell, sc.cell);
+    gl.uniform1iv(U.uTileMap, sc.map);
+    lastSc = true;
+  } else if (lastSc) {
+    gl.uniform1i(U.uScramble, 0);
+    lastSc = false;
+  }
   gl.uniform1f(U.uAlpha, alpha);
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -374,7 +416,7 @@ const VIEW = { cx: +(q.get('cx') || MV.cx || 1500), cy: +(q.get('cy') || MV.cy |
 const { F, render } = (await import('./render.js?v=' + JS_V)).setupRender({
   $, BODY_BOTTOM, BODY_FEET, BODY_Y, DEG, EYE_L, EYE_R, FACE, HIP_STATIC, MODEL_NAME, NONE, PARAMS, PIV, ST, TAU, TILT_K, U, USER, VIEW, body,
   bodyT, brows, cheeks, clamp, cur, drawRaw, draws, ex, eyes, gl, keyMouth, keyMouthStep, lerp, makeLayer, maskFbo, maskTex, model, mouth,
-  nose, pFace, pWhiteL, pWhiteR, parts, pin, pose, q, setBlend, setMask, stepSway, tmp, tune, uploadPos, view,
+  nose, pFace, pWhiteL, pWhiteR, parts, pin, pose, q, setBlend, setMask, stepSway, tmp, tune, uploadPos, view, watermark,
 });
 // ---- 入力: マウス / デモ / Webカメラ / マイク / 自動まばたき は input.js
 const { GAZE_SPRING, KM_SHAPE, KM_SHAPE_INIT, KM_SHAPE_KEY, KM_SHAPE_KEYS, LS, P_OF, act, actStop, blink, gazeStep, lipNow, lipSet, mouse, previewMotion, restMouth, startCamera, startMic, stopMic, updateTargets } = await (await import('./input.js?v=' + JS_V)).setupInput({
@@ -383,7 +425,7 @@ const { GAZE_SPRING, KM_SHAPE, KM_SHAPE_INIT, KM_SHAPE_KEY, KM_SHAPE_KEYS, LS, P
 });
 // ---- UI は ui.js
 const { secManual, setExpr, setMode } = (await import('./ui.js?v=' + JS_V)).setupUI({
-  $, EX_KEYS, HAT_SWAY, IRIS_DIFF, KM_SHAPE, KM_SHAPE_INIT, KM_SHAPE_KEY, KM_SHAPE_KEYS, LAYERS, LS, MODEL_NAME, P_OF,
+  $, EX_KEYS, HAT_SWAY, IRIS_DIFF, KM_SHAPE, KM_SHAPE_INIT, KM_SHAPE_KEY, KM_SHAPE_KEYS, LAYERS, LS, MODEL_NAME, P_OF, SECURE_CFG,
   ST, URLSET, USER, VIEW, act, actStop, blink, body, clamp, cur, diffW, ex, exFrom, eyeTune, i18n, keyMouth, lipNow, lipSet,
   model, parts, previewMotion, q, restMouth, startCamera, startMic, status, step, stopMic, target, tune, urlNum, get EXPR() { return EXPR; },
   get EYE_TUNE() { return EYE_TUNE; }, get PARAMS() { return PARAMS; }, get PHYS() { return PHYS; },

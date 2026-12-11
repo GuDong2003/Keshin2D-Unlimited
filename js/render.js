@@ -1,7 +1,7 @@
 // 描画（配置の変更・コマごとの姿勢の計算・描く）。avatar.js から分けた（Unlimited のリファクタリングの段階 1。中身は変えていない）。
 // env: avatar.js の値と関数（$・BODY_BOTTOM・BODY_FEET・BODY_Y・DEG・EYE_L・EYE_R・FACE・HIP_STATIC・MODEL_NAME・NONE・PARAMS・PIV・ST・TAU・TILT_K・U・USER・VIEW・body・bodyT・brows・cheeks・clamp・cur・drawRaw・draws・ex・eyes・gl・keyMouth・keyMouthStep・lerp・makeLayer・maskFbo・maskTex・model・mouth・nose・pFace・pWhiteL・pWhiteR・parts・pin・pose・q・setBlend・setMask・stepSway・tmp・tune・uploadPos・view）
 export function setupRender(env) {
-  const { $, BODY_BOTTOM, BODY_FEET, BODY_Y, DEG, EYE_L, EYE_R, FACE, HIP_STATIC, MODEL_NAME, NONE, PARAMS, PIV, ST, TAU, TILT_K, U, USER, VIEW, body, bodyT, brows, cheeks, clamp, cur, drawRaw, draws, ex, eyes, gl, keyMouth, keyMouthStep, lerp, makeLayer, maskFbo, maskTex, model, mouth, nose, pFace, pWhiteL, pWhiteR, parts, pin, pose, q, setBlend, setMask, stepSway, tmp, tune, uploadPos, view } = env;
+  const { $, BODY_BOTTOM, BODY_FEET, BODY_Y, DEG, EYE_L, EYE_R, FACE, HIP_STATIC, MODEL_NAME, NONE, PARAMS, PIV, ST, TAU, TILT_K, U, USER, VIEW, body, bodyT, brows, cheeks, clamp, cur, drawRaw, draws, ex, eyes, gl, keyMouth, keyMouthStep, lerp, makeLayer, maskFbo, maskTex, model, mouth, nose, pFace, pWhiteL, pWhiteR, parts, pin, pose, q, setBlend, setMask, stepSway, tmp, tune, uploadPos, view, watermark } = env;
   // ---- 配置（位置と大きさ）をマウスで変える ------------------------------------
   //   ドラッグ: 位置を動かす / ホイール: カーソルの場所を中心に大きさを変える / ダブルクリック: 初期の配置に戻す
   // 配置はモデルごとにブラウザへ保存する。URL で cx・cy・zoom を指定したとき（確認用の撮影など）は、保存した配置を使わない
@@ -169,9 +169,9 @@ export function setupRender(env) {
     gl.uniform1i(U.uMode, 2);
     gl.blendFunc(gl.ONE, gl.ONE);
     gl.blendEquation(gl.MAX);
-    gl.colorMask(true, false, false, false); drawRaw(pFace.mesh, pFace.tex, 1);
-    gl.colorMask(false, true, false, false); drawRaw(pWhiteR.mesh, pWhiteR.tex, pWhiteR.alpha());
-    gl.colorMask(false, false, true, false); drawRaw(pWhiteL.mesh, pWhiteL.tex, pWhiteL.alpha());
+    gl.colorMask(true, false, false, false); drawRaw(pFace.mesh, pFace.tex, 1, pFace.sc);
+    gl.colorMask(false, true, false, false); drawRaw(pWhiteR.mesh, pWhiteR.tex, pWhiteR.alpha(), pWhiteR.sc);
+    gl.colorMask(false, false, true, false); drawRaw(pWhiteL.mesh, pWhiteL.tex, pWhiteL.alpha(), pWhiteL.sc);
     gl.colorMask(true, true, true, true);
     gl.blendEquation(gl.FUNC_ADD);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -198,9 +198,11 @@ export function setupRender(env) {
       setBlend(L.blend === 'multiply');
       setMask(p.lashFree && tune.lash > 0 ? NONE : p.sel1, p.sel2);   // まつげは、顔の輪郭の外へ出てよい（白目と瞳は、顔の中だけ）
       if (d.tint) gl.uniform3fv(U.uTint, d.tint);
-      drawRaw(p.mesh, p.tex, a);
+      drawRaw(p.mesh, p.tex, a, p.sc);
       if (d.tint) gl.uniform3f(U.uTint, 1, 1, 1);
     }
+    // WebGL 全屏自动滚动水印（在角色帧末尾直接合成到画布）
+    if (watermark) watermark.draw(time, view.width, view.height);
   }
   return { F, render };
 }

@@ -1,5 +1,5 @@
-// WebGL（シェーダ・テクスチャ・メッシュ）。avatar.js から分けた（Unlimited のリファクタリングの段階 1。中身は変えていない）。
-// env: avatar.js の値と関数（$・status）
+// WebGL（シェーダ・テクスチャ・メッシュ）。支持可选的拼块打乱贴图（Tile Scramble）零接缝实时还原。
+// env: avatar.js の値と関数（$・status・t）
 export function setupGL(env) {
   const { $, status, t } = env;
   // ---- WebGL -----------------------------------------------------------------
@@ -21,8 +21,26 @@ export function setupGL(env) {
       precision highp float; in vec2 vUV; in vec2 vScr; out vec4 o;
       uniform sampler2D uTex; uniform sampler2D uMask; uniform float uAlpha; uniform int uMode; // 0 通常 1 乗算 2 マスク描き込み
       uniform vec4 uSel1; uniform vec4 uSel2; uniform vec3 uTint;
+      uniform int uScramble;
+      uniform vec4 uTileGrid;     // (gx, gy, ow/(gx*tw), oh/(gy*th))
+      uniform vec4 uTileCell;     // (pad/cw, pad/ch, tw/cw, th/ch)
+      uniform int uTileMap[64];   // origTileIdx -> packedSlotIdx
       void main(){
-        vec4 c = texture(uTex, vUV);
+        vec2 uv = vUV;
+        if (uScramble != 0) {
+          vec2 uv0 = clamp(vUV, 0.0, 1.0) * uTileGrid.zw;
+          vec2 gp = uv0 * uTileGrid.xy;
+          vec2 ti = min(floor(gp), uTileGrid.xy - 1.0);
+          vec2 lf = clamp(gp - ti, 0.0, 1.0);
+          int gxI = int(uTileGrid.x + 0.5);
+          int origIdx = int(ti.y + 0.5) * gxI + int(ti.x + 0.5);
+          int slot = uTileMap[clamp(origIdx, 0, 63)];
+          int sy = slot / gxI;
+          int sx = slot - sy * gxI;
+          vec2 inCell = uTileCell.xy + lf * uTileCell.zw;
+          uv = (vec2(float(sx), float(sy)) + inCell) / uTileGrid.xy;
+        }
+        vec4 c = texture(uTex, uv);
         c.rgb *= uTint;
         if (uMode == 2) { o = vec4(c.a * uAlpha); return; }
         float f = 1.0;
@@ -40,19 +58,27 @@ export function setupGL(env) {
   })();
   gl.useProgram(prog);
   const U = {};
-  for (const n of ['uView', 'uTex', 'uMask', 'uAlpha', 'uMode', 'uSel1', 'uSel2', 'uTint']) U[n] = gl.getUniformLocation(prog, n);
+  for (const n of ['uView', 'uTex', 'uMask', 'uAlpha', 'uMode', 'uSel1', 'uSel2', 'uTint', 'uScramble', 'uTileGrid', 'uTileCell', 'uTileMap']) {
+    U[n] = gl.getUniformLocation(prog, n);
+  }
   gl.uniform3f(U.uTint, 1, 1, 1);
   gl.uniform1i(U.uTex, 0);
   gl.uniform1i(U.uMask, 1);
+  gl.uniform1i(U.uScramble, 0);
   gl.enable(gl.BLEND);
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
 
-  function makeTexture(source) {
+  function makeTexture(source, opts) {
     const t = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, t);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-    gl.generateMipmap(gl.TEXTURE_2D);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    if (opts && opts.scrambled) {
+      // 拼块打乱贴图禁用跨块 mipmap，结合 2px 挤出边距实现 100% 零接缝采样
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    } else {
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    }
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -108,5 +134,5 @@ export function setupGL(env) {
     gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, m.idx, 0, ni);
     m.count = ni;
   }
-  return { U, WHITE, gl, gridMesh, makeMesh, makeTexture, stripMesh, uploadAll, uploadPos, view };
+  return { U, WHITE, gl, gridMesh, makeMesh, makeTexture, prog, stripMesh, uploadAll, uploadPos, view };
 }

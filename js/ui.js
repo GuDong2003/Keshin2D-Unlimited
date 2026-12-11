@@ -1,8 +1,12 @@
 // 操作パネル（設定の表示と保存・表情のボタン・OBS 用の URL）。avatar.js から分けた（Unlimited のリファクタリングの段階 1。中身は変えていない）。
 // env: avatar.js の値と関数（$・EX_KEYS・HAT_SWAY・IRIS_DIFF・KM_SHAPE・KM_SHAPE_INIT・KM_SHAPE_KEY・KM_SHAPE_KEYS・LAYERS・LS・MODEL_NAME・P_OF・ST・URLSET・USER・VIEW・act・actStop・blink・body・clamp・cur・diffW・ex・exFrom・eyeTune・keyMouth・lipNow・lipSet・model・parts・previewMotion・q・restMouth・startCamera・startMic・status・step・stopMic・target・tune・urlNum）、そのときの値（getter）: EXPR・EYE_TUNE・PARAMS・PHYS・PHYS_BY_LAYER・PHYS_SLIDERS・TUNE・USER_ITEMS
 export function setupUI(env) {
-  const { $, EX_KEYS, HAT_SWAY, IRIS_DIFF, KM_SHAPE, KM_SHAPE_INIT, KM_SHAPE_KEY, KM_SHAPE_KEYS, LAYERS, LS, MODEL_NAME, P_OF, ST, URLSET, USER, VIEW, act, actStop, blink, body, clamp, cur, diffW, ex, exFrom, eyeTune, i18n, keyMouth, lipNow, lipSet, model, parts, previewMotion, q, restMouth, startCamera, startMic, status, step, stopMic, target, tune, urlNum } = env;
+  const { $, EX_KEYS, HAT_SWAY, IRIS_DIFF, KM_SHAPE, KM_SHAPE_INIT, KM_SHAPE_KEY, KM_SHAPE_KEYS, LAYERS, LS, MODEL_NAME, P_OF, SECURE_CFG, ST, URLSET, USER, VIEW, act, actStop, blink, body, clamp, cur, diffW, ex, exFrom, eyeTune, i18n, keyMouth, lipNow, lipSet, model, parts, previewMotion, q, restMouth, startCamera, startMic, status, step, stopMic, target, tune, urlNum } = env;
   const { t, exprLabel, vowelLabel, getLang, setLang, onLangChange, DIRS_LABELS } = i18n;
+  const isShowcase = !!(SECURE_CFG && SECURE_CFG.showcase);
+  if (isShowcase) document.body.classList.add('showcase');
+  if (SECURE_CFG && SECURE_CFG.allowCamera === false) document.body.classList.add('no-camera');
+  if (SECURE_CFG && SECURE_CFG.allowMic === false) document.body.classList.add('no-mic');
   const langUpdaters = [];
   const onLang = (fn) => { langUpdaters.push(fn); fn(); };
   onLangChange(() => { for (const fn of langUpdaters) fn(); });
@@ -407,10 +411,13 @@ export function setupUI(env) {
     tg.addEventListener('click', () => { open = !open; try { localStorage.setItem(OPEN_KEY, open ? '1' : '0'); } catch (e) { /* 同上 */ } show(); });
     if (!rest.length) tg.parentElement.style.display = 'none';
   }
-  { const nm = $('#modelname'); if (nm) nm.textContent = MODEL_NAME; }
+  { const nm = $('#modelname'); if (nm) nm.textContent = (SECURE_CFG && SECURE_CFG.title) || MODEL_NAME; }
   // モデルを選ぶ欄。models/index.json（{"models": [{"name": フォルダ名, "label": 表示名}, …]}）に 2 体以上あれば、名前の表示の代わりに出す。
-  // tools/serve.py は、この一覧に、models/ の中にあるほかのモデル（自分で作った物）を足して返す。一覧が無い・読めないときは、名前の表示だけ。
-  fetch('models/index.json').then((r) => (r.ok ? r.json() : null)).then((j) => {
+  // 展示加密模式下可从 SECURE_CFG.models 切换，或单一展示隐藏下拉
+  const modelListPromise = SECURE_CFG && Array.isArray(SECURE_CFG.models)
+    ? Promise.resolve({ models: SECURE_CFG.models })
+    : (isShowcase ? Promise.resolve(null) : fetch('models/index.json').then((r) => (r.ok ? r.json() : null)));
+  modelListPromise.then((j) => {
     const sel = $('#modelsel'), nm = $('#modelname');
     const list = (j && Array.isArray(j.models) ? j.models : []).filter((m) => m && /^[A-Za-z0-9_\-]+$/.test(m.name || ''));
     if (!sel || !list.length) return;
