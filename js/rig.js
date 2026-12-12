@@ -268,9 +268,10 @@ export function setupRig(env) {
       if (opt && opt.fit && tune.faceFit > 0) g.p[1] = lerp(g.p[1], pitchY(ay, opt.fit[pose.sinP > 0 ? 0 : 1] * tune.depth * pose.cosY * (pose.sinP > 0 ? 1 : PITCH.downK)), Math.min(tune.faceFit, 1));
       g.sx = Math.max(0.35, pose.cosY - zx * side * pose.sinY);
       g.sy = pose.cosP;
+      g.ms = 1;
       if (opt && opt.mouthPitch) {   // 口: 下向きで小さく（tune.mouthDownSize）、上下の向きで曲げる（tune.mouthPitchBend。口の半幅 opt.hw の割合）
         const ms = Math.max(0.5, 1 - tune.mouthDownSize * Math.max(0, -pose.sinP));
-        g.sx *= ms; g.sy *= ms;
+        g.ms = ms; g.sx *= ms; g.sy *= ms;
         g.mb = tune.mouthPitchBend * pose.sinP * opt.mouthPitch;
       }
       g.sh = 0.25 * pose.sinY * pose.sinP;   // 斜めを向いたとき、パーツの並びがほんの少し傾く
@@ -289,6 +290,12 @@ export function setupRig(env) {
       out[0] = g.p[0] + g.sx * lx - bx + ST.tiltT * ly;   // パーツの中も、頭の全体と同じだけ傾ける（基準点だけ動かすと、目や口が、まわりの肌とずれる）
       out[1] = g.p[1] + g.sh * lx + g.sy * ly;
       if (g.mb) { const u = lx / opt.mouthPitch; out[1] += g.mb * u * u; }   // 口角ほど上下へ（下向き: sinP < 0 で上へ。g.mb は、口の半幅を掛けた画素）
+      headPose(out);
+    };
+    g.applyRigid = (dx, dy, out) => {
+      const m = g.ms || 1, x = dx * m, y = dy * m;
+      out[0] = g.p[0] + x + ST.tiltT * y;
+      out[1] = g.p[1] + g.sh * x + y;
       headPose(out);
     };
     return g;

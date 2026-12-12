@@ -44,7 +44,7 @@ const USER = {}; for (const u of USER_ITEMS) USER[u.key] = u.def;
 const URLSET = (() => { try { return JSON.parse(q.get('set') || 'null') || {}; } catch (e) { return {}; } })();
 const urlNum = (group, key, cur, min, max) => { const v = (URLSET[group] || {})[key]; return typeof v === 'number' && isFinite(v) ? Math.min(max, Math.max(min, v)) : cur; };
 
-const EX_KEYS = ['eyeSmile', 'eyeNarrow', 'browY', 'browAngle', 'browShow', 'mouthOpen', 'mouthForm', 'mouthWave', 'mouthTongue', 'eyeTilt', 'eyeJito', 'eyeShut', 'irisSize', 'cheek', 'browForm'];
+const EX_KEYS = ['eyeSmile', 'eyeNarrow', 'browY', 'browAngle', 'browShow', 'mouthOpen', 'mouthForm', 'mouthWave', 'mouthTongue', 'eyeTilt', 'eyeJito', 'eyeShut', 'irisSize', 'cheek', 'browForm', 'browYR', 'browYL', 'browAngleR', 'browAngleL', 'browIn'];
 const ex = { eyeMul: 1, mouthWidth: 1, eyeMulR: 1, eyeMulL: 1 };
 for (const k of EX_KEYS) ex[k] = 0;
 const diffW = {};   // 差分レイヤーの濃さ（なめらかに追従した値）
@@ -53,7 +53,11 @@ ST.exprName = '通常';
 // まゆと口角は、ばねで少し行きすぎてから落ち着かせる（t 遅れ(秒)、f 速さ(Hz)、d 止まりやすさ）。強さは tune.exprLive（0 で前と同じ）
 const EX_DYN = {
   eyeSmile: { t: 0, f: 5, d: 0.9 }, browShow: { t: 0, f: 5, d: 1 }, mouthOpen: { t: 0.06, f: 4, d: 0.8 },
-  browY: { t: 0.035, f: 4.2, d: 0.5 }, browAngle: { t: 0.035, f: 4.2, d: 0.55 }, mouthForm: { t: 0.09, f: 3.6, d: 0.5 },
+  browY: { t: 0.035, f: 4.2, d: 0.5 }, browAngle: { t: 0.035, f: 4.2, d: 0.55 },
+  browForm: { t: 0.035, f: 4.2, d: 0.55 }, browIn: { t: 0.035, f: 4.2, d: 0.55 },
+  browYR: { t: 0.035, f: 4.2, d: 0.5 }, browYL: { t: 0.035, f: 4.2, d: 0.5 },
+  browAngleR: { t: 0.035, f: 4.2, d: 0.55 }, browAngleL: { t: 0.035, f: 4.2, d: 0.55 },
+  mouthForm: { t: 0.09, f: 3.6, d: 0.5 },
 };
 const exV = {}, exFrom = {};
 ST.exprT0 = -1e9; ST.exprPrev = '通常'; ST.nowT = 0;
@@ -329,11 +333,20 @@ function addPart(L) {
   let mouthDone = false, diffDone = false;
   const browParts = [];
   const earOverParts = [];
+  const hairOverLineParts = [];
   const earOverFace = !!(model.earHide && model.earHide.overFace);
+  const earBetween = !!(model.earHide && model.earHide.betweenFaceAndLine);
   const earOverThr = earOverFace && typeof model.earHide.overThr === 'number' ? Math.max(0, model.earHide.overThr) : 0;
+  const hairBehindEar = (earOverFace || earBetween) && Array.isArray(model.earHide.hairBehindEar) ? new Set(model.earHide.hairBehindEar) : null;
   const earOverAnchor = earOverFace
     ? LAYERS.reduce((acc, L) => (L.name === '輪郭ベース' || L.name === '輪郭線' || L.name.startsWith('輪郭線_') ? L.name : acc), '輪郭ベース')
     : null;
+  const earBetweenAnchor = earBetween
+    ? (LAYERS.some((L) => L.name === '頬ベース') ? '頬ベース' : (LAYERS.some((L) => L.name === '顔影') ? '顔影' : '輪郭ベース'))
+    : null;
+  const hairOverAnchor = earBetween
+    ? LAYERS.reduce((acc, L) => (L.name === '輪郭線' || L.name.startsWith('輪郭線_') ? L.name : acc), '輪郭線')
+    : earOverAnchor;
   const keyDone = {};
   for (const L of LAYERS) {
     if (L.path.startsWith('表情差分')) continue;
@@ -346,14 +359,37 @@ function addPart(L) {
     if (L.path === '頭/前髪' && !diffDone) { diffDone = true; for (const p of faceDiff) draws.push({ p }); }   // 差分は眉の上・前髪（いちばん下のレイヤー）の下
     const p = addPart(L);
     if (!p) continue;
-    if (earOverFace && L.path === '頭/耳') {
+    if (hairBehindEar && hairBehindEar.has(L.name)) {
+      const hSgn = L.x + L.w / 2 < HX ? -1 : 1;
+      if (earBetween) {
+        // 近側・正面は顔皮と耳の後ろに置き、遠側のみ輪郭線の上へ回して顔線が遠側横髪を押さえないようにする
+        draws.push({ p, alpha: () => (hSgn * pose.sinY <= 0.03 ? p.alpha() : 0) });
+        hairOverLineParts.push({ p, sgn: hSgn });
+      } else {
+        draws.push({ p, alpha: () => (Math.abs(pose.sinY) <= earOverThr ? p.alpha() : 0) });
+        hairOverLineParts.push({ p, sgn: 0 });
+      }
+    } else if ((earOverFace || earBetween) && L.path === '頭/耳') {
       const sgn = L.x + L.w / 2 < HX ? -1 : 1;
-      draws.push({ p, alpha: () => (sgn * pose.sinY >= -earOverThr ? p.alpha() : 0) });
-      earOverParts.push({ p, sgn });
+      if (earBetween) {
+        // 遠側耳のみ顔皮の後ろへ収め、近側・正面耳は最初から「顔皮＋頬ベースの上・輪郭線の下」に常駐（跨顔皮切層ゼロ！）
+        draws.push({ p, alpha: () => (sgn * pose.sinY > 0 ? p.alpha() : 0) });
+        earOverParts.push({ p, sgn });
+      } else {
+        draws.push({ p, alpha: () => (sgn * pose.sinY >= -earOverThr ? p.alpha() : 0) });
+        earOverParts.push({ p, sgn });
+      }
     } else {
       draws.push({ p });
     }
-    if (earOverAnchor && L.name === earOverAnchor && earOverParts.length) {
+    if (earBetween && L.name === earBetweenAnchor) {
+      for (const e of earOverParts) draws.push({ p: e.p, alpha: () => (e.sgn * pose.sinY <= 0 ? e.p.alpha() : 0) });
+    }
+    if (earBetween && L.name === hairOverAnchor) {
+      for (const h of hairOverLineParts) draws.push({ p: h.p, alpha: () => (h.sgn * pose.sinY > 0.03 ? h.p.alpha() : 0) });
+    }
+    if (!earBetween && earOverAnchor && L.name === earOverAnchor) {
+      for (const h of hairOverLineParts) draws.push({ p: h.p, alpha: () => (Math.abs(pose.sinY) > earOverThr ? h.p.alpha() : 0) });
       for (const e of earOverParts) draws.push({ p: e.p, alpha: () => (e.sgn * pose.sinY < -earOverThr ? e.p.alpha() : 0) });
     }
     if (L.name === 'ハイライト1R') for (const d of irisDiff('R')) draws.push({ p: d });

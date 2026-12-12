@@ -6,6 +6,7 @@ export function setupMouth(env) {
   const { FIT_Z, MOUTH_LEAD_FIT, MOUTH_ROUND, R0, makeGroup, model } = env;
   const c = model.curves.mouth, n = c.Y.length;
   const cx = (c.xa + c.xb) / 2, hw0 = (c.xb - c.xa) / 2, yc0 = (c.Y[0] + c.Y[n - 1]) / 2;
-  const group = makeGroup(cx, yc0, 0.92 * R0, 0, 0, { lead: 0.2, leadFit: MOUTH_LEAD_FIT, asym: 1.0, aw: hw0 * 0.5, fit: [FIT_Z, FIT_Z], round: MOUTH_ROUND, mouthPitch: hw0 });
+  const round = typeof model.mouthRound === 'number' && model.mouthRound > 10 ? model.mouthRound : MOUTH_ROUND;
+  const group = makeGroup(cx, yc0, 0.92 * R0, 0, 0, { lead: 0.2, leadFit: MOUTH_LEAD_FIT, asym: 1.0, aw: hw0 * 0.5, fit: [FIT_Z, FIT_Z], round, mouthPitch: hw0 });
   return { mouth: { group } };
 }

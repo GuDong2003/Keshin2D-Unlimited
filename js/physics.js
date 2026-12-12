@@ -74,10 +74,25 @@ export function setupPhysics(env) {
       s.side = typeof spec.side === 'number' ? spec.side : (s.px < HX ? -1 : 1);
       const tx = Array.isArray(e3.tip) ? +e3.tip[0] : (base.x + (s.side < 0 ? 0.15 : 0.85) * base.w);
       const ty = Array.isArray(e3.tip) ? +e3.tip[1] : (base.y + 0.08 * base.h);
-      const ex0 = tx - s.px, ey0 = ty - s.py, el = Math.max(24, Math.hypot(ex0, ey0));
-      s.ux = ex0 / el; s.uy = ey0 / el;
-      s.nx = -s.uy * s.side; s.ny = s.ux * s.side;                                          // 垂直耳轴指向外侧（远离中线）
-      s.earLen = el;
+      if (Array.isArray(e3.baseIn) && Array.isArray(e3.baseOut)) {
+        // 整条斜向耳根附着线（内侧发顶根 -> 外侧刘海连接毛簇）：沿整条根线 along=0 锁死不撕裂；转轴略偏外侧毛簇，压飞机耳时外侧不挤压折皱
+        const bx0 = +e3.baseIn[0], by0 = +e3.baseIn[1], bx1 = +e3.baseOut[0], by1 = +e3.baseOut[1];
+        s.px = lerp(bx0, bx1, 0.62); s.py = lerp(by0, by1, 0.62);
+        const bdx = bx1 - bx0, bdy = by1 - by0, bl = Math.max(24, Math.hypot(bdx, bdy));
+        s.nx = bdx / bl; s.ny = bdy / bl;                                                   // 沿根线指向外侧耳缘（-1 内耳背 .. 0 粉耳心 .. +1 外耳缘）
+        let ux = -s.ny, uy = s.nx;                                                          // 垂直耳根线指向耳尖方向
+        if ((tx - s.px) * ux + (ty - s.py) * uy < 0) { ux = -ux; uy = -uy; }
+        s.ux = ux; s.uy = uy;
+        s.earLen = Math.max(24, (tx - s.px) * ux + (ty - s.py) * uy);
+        s.earHalfW = Math.max(24, 0.5 * bl);
+        s.earMidOff = (0.5 - 0.62) * bl;                                                    // 粉耳中心相对偏置转轴的横向偏移
+      } else {
+        const ex0 = tx - s.px, ey0 = ty - s.py, el = Math.max(24, Math.hypot(ex0, ey0));
+        s.ux = ex0 / el; s.uy = ey0 / el;
+        s.nx = -s.uy * s.side; s.ny = s.ux * s.side;                                        // 垂直耳轴指向外侧（远离中线）
+        s.earLen = el;
+        s.earHalfW = Math.max(24, s.hw);
+      }
       s.fold = 0; s.wf = 0; s.swivel = 0; s.ws = 0;
       s.holdT = 0; s.holdSw = 0; s.holdFd = 0; s.holdPhi = 0;
     }
@@ -129,7 +144,7 @@ export function setupPhysics(env) {
     }
   }
   // 揺れ物の変形（モデルの座標の中で動かす。このあと attach の動きを掛ける）
-  function physShift(s, x, y, out) {
+  function physShift(s, x, y, out, earPart) {
     if (s.type === 'tail') {
       const segs = s.tSegs, pts = s.tPts, Q = s.tQ, n = segs.length, invS2 = 1 / s.tSig2;
       let wx = 0, wy = 0, wSum = 0;
@@ -178,23 +193,104 @@ export function setupPhysics(env) {
       // 根元（支点）のまわりに回す。回す角度は、根元で phi、根元から遠い所ほど phi2 へ近づく（根元からの距離で決める。距離は変えない）。
       const dx = x - s.px, dy = y - s.py, q = 0.07 * Math.tanh(s.by * s.squash / 0.07);   // 伸び縮みは、7% で頭打ち（ゴムのように伸ばさない）
       if (s.ear3d) {
-        // 拟真兽耳局部形变（硬朗软骨微转/微收：保持三角轮廓不软塌，仅做克制 3D 耳廓透视收窄与轻微前倾/后收）
         const e3 = s.ear3d, firm = !!e3.firm;
         let along = dx * s.ux + dy * s.uy, across = dx * s.nx + dy * s.ny;
-        const t = clamp(along / s.earLen, 0, 1.25);
-        const wRoot = sstep(0.04, 0.24, t), tPow = Math.pow(clamp(t, 0, 1.15), 1.45) * wRoot;
-        const fd = clamp(s.fold || 0, -0.45, 0.85), sw = clamp(s.swivel || 0, -1, 1);
-        const fLen = firm ? (fd >= 0 ? 0.09 : 0.07) : (fd >= 0 ? 0.24 : 0.16);
-        const sWid = firm ? (sw >= 0 ? 0.08 : 0.13) : (sw >= 0 ? 0.12 : 0.15);
-        const sShr = firm ? 0.055 : 0.10;
-        const fBow = firm ? 0.0 : 0.12;
-        const fAng = firm ? 0.06 : (fd >= 0 ? 0.20 : 0.12);
-        along = along * (1 + q * wRoot) * (1 - fLen * fd * wRoot) + sShr * sw * across * wRoot;
-        across = across * (1 - 0.35 * q * wRoot) * (1 + sWid * sw * wRoot) + (fd > 0 ? fBow * fd * s.earLen * tPow : 0);
+        if (e3.live2d) {
+          // 正统 Live2D 狐耳双段链式变形：整耳平滑根转（Y1）+ 耳尖 Q 弹滞后弧弯（Y2）+ 九轴 XY 空间透视 + 细腻耳内视差
+          const tRaw = along / s.earLen, t = clamp(tRaw, 0, 1.25);
+          const wBase = sstep(-0.06, 0.22, tRaw);
+          if (wBase <= 1e-4) { out[0] = x; out[1] = y; return; }
+          const fd = clamp(s.fold || 0, -0.40, 1.00), sw = clamp(s.swivel || 0, -1, 1);
+          const yawNear = clamp(-s.side * pose.sinY, -0.6, 0.6);
+          const tCurve = Math.pow(t, 1.65);
+          if (earPart === 'inner') {
+            const hwLoc = Math.max(18, s.earHalfW * lerp(1.0, 0.36, sstep(0.15, 1.0, t)));
+            const acCenter = across - (s.earMidOff || 0);
+            const scIn = sw < 0 ? lerp(1.0, e3.innerScaleOut ?? 0.72, (-sw) * wBase) : lerp(1.0, e3.innerScaleIn ?? 1.10, sw * wBase);
+            const shIn = -sw * (e3.innerShift ?? 16.0) * wBase;
+            across = clamp(acCenter * scIn + shIn, -hwLoc * 0.85, hwLoc * 0.85) + (s.earMidOff || 0);
+            if (fd > 0) along -= fd * 8.0 * wBase;
+          } else if (earPart === 'fluff') {
+            // 前排白耳毛齿：紧贴耳廓零重影，叠加细腻毛绒微弹
+            across += s.side * clamp(s.phi2 - s.phi, -0.25, 0.25) * 8.0 * wBase;
+          }
+          const perspW = 1 + (yawNear < 0 ? (e3.yawPerspW ?? 0.26) * yawNear : 0.10 * yawNear) * wBase;
+          const perspL = 1 + (yawNear < 0 ? (e3.yawPerspL ?? 0.10) * yawNear : 0.04 * yawNear) * wBase;
+          const fdLen = fd >= 0
+            ? 1 - (e3.retractShort ?? 0.19) * fd * Math.pow(t, 0.85) * wBase
+            : 1 - (e3.perkStretch ?? 0.18) * fd * t * wBase;
+          const fdWid = 1 + (fd > 0 ? 0.04 * fd * (1 - 0.5 * t) : 0) * wBase;
+          along = along * (1 + 0.55 * q * wBase) * perspL * fdLen;
+          across = across * (1 - 0.22 * q * wBase) * perspW * fdWid;
+          const droopAng = fd >= 0 ? (e3.droopAng ?? 0.42) * fd : (e3.perkAng ?? 0.20) * fd;
+          const swAng = sw < 0 ? -0.10 * sw : -0.06 * sw;
+          const aBase = (s.phi + s.side * (droopAng + swAng)) * wBase;
+          const aTip = ((s.phi2 - s.phi) + s.side * (e3.tipCurve ?? 0.11) * Math.max(0, fd)) * tCurve;
+          const a = aBase + aTip;
+          const X = along * s.ux + across * s.nx, Y = along * s.uy + across * s.ny;
+          const ca = Math.cos(a), sa = Math.sin(a);
+          const farSinkY = yawNear < 0 ? -yawNear * 12.0 * wBase : 0;
+          out[0] = s.px + X * ca - Y * sa;
+          out[1] = s.py + X * sa + Y * ca + farSinkY;
+          return;
+        }
+        // 真 Furry 三轴 3D 兽耳形变（前后收缩 retract + 左右翻转露耳背 swivel + 头部惯性弹性摆动 phi/phi2）：
+        // 沿整条斜向耳根线（内侧发顶 -> 外侧刘海毛簇）严格锁死 wRoot=0，保持三角软骨挺括与刘海零错位贴合
+        const t = clamp(along / s.earLen, 0, 1.30);
+        const wRoot = sstep(0.02, 0.34, t);
+        if (wRoot <= 1e-4) { out[0] = x; out[1] = y; return; }
+        const tPow = Math.pow(clamp(t, 0, 1.20), 1.15) * wRoot;
+        const rt = clamp(s.fold || 0, -0.45, 1.00), sw = clamp(s.swivel || 0, -1, 1);
+        const hwLoc = Math.max(18, s.earHalfW * lerp(1.0, 0.32, sstep(0.15, 1.05, t)));
+        const acCenter = across - (s.earMidOff || 0);
+        // 1) 三层真 3D 独立视差：全部使用严格单调柱面映射（du'/du > 0，永不折叠自遮挡、永不夹扁毛尖），
+        //    深度分层 rollBack < rollFluff < rollInner 实现真 3D 视差，同时叠加前后收缩（rt）纵深层次差
+        const uN = clamp(acCenter / hwLoc, -1, 1);
+        const acRem = acCenter - uN * hwLoc;
+        if (earPart === 'inner') {
+          // 粉耳内（最深层视差）：外转(sw<0)单调滑向外缘并平滑收窄；内收(sw>0)居中敞开；永不超出耳廓
+          const rollIn = clamp((e3.innerRoll ?? 0.44) * -sw * wRoot, -0.45, 0.45);
+          let uIn = uN + rollIn * (1 - uN * uN);
+          if (sw < 0) uIn = lerp(uIn, 0.70, (-sw) * (e3.innerNarrow ?? 0.42) * wRoot);
+          else if (sw > 0) uIn = clamp(uIn * (1 + 0.14 * sw * wRoot), -0.92, 0.92);
+          across = uIn * hwLoc + acRem + (s.earMidOff || 0);
+          // 粉耳内（前后轴）：向后收缩(rt>0)时耳窝向上后仰压缩变浅；向前探竖(rt<0)时饱满舒展
+          if (rt > 0) {
+            along = clamp(lerp(along, 0.66 * s.earLen, (e3.innerRetract ?? 0.36) * rt * wRoot), 0.10 * s.earLen, 0.85 * s.earLen);
+          } else if (rt < 0) {
+            along = clamp(along * (1 + (-rt) * 0.08 * wRoot), 0.08 * s.earLen, 0.88 * s.earLen);
+          }
+        } else if (earPart === 'fluff') {
+          // 前耳毛（中前层视差）：100% 清晰实色 + 严格单调柱面滚动，外转内收全程不折叠、不互相遮挡毛尖；叠加轻盈二段微颤
+          const rollFl = clamp((e3.fluffRoll ?? 0.34) * -sw * wRoot, -0.40, 0.40);
+          const uFl = uN + rollFl * (1 - uN * uN);
+          const lagX = clamp(s.phi2 - s.phi, -0.26, 0.26) * (e3.fluffBounce ?? 0.65) * 26.0 * wRoot * (1 - uN * uN);
+          across = uFl * hwLoc + acRem + s.side * lagX + (s.earMidOff || 0);
+          // 前耳毛（前后轴）：向后收缩(rt>0)时前缘绒毛相对靠前并微上移半遮耳窝下缘；前探(rt<0)略下让；叠加点头微弹
+          const lagY = -clamp(s.wf || 0, -5, 5) * 2.2 * wRoot;
+          const rtShift = rt > 0 ? rt * (e3.fluffRetractLift ?? 0.095) * s.earLen * wRoot : rt * 0.055 * s.earLen * wRoot;
+          along = clamp(along + rtShift + lagY, 0.06 * s.earLen, 0.82 * s.earLen);
+        } else {
+          // back（白耳背壳）或单层耳：温和 3D 柱面微滚，外转露耳背轮廓饱满自然
+          const rollAmt = (e3.pinnaRoll ?? 0.22) * -sw * wRoot;
+          const uRolled = uN + clamp(rollAmt, -0.40, 0.40) * (1 - uN * uN);
+          across = uRolled * hwLoc + acRem + (s.earMidOff || 0);
+        }
+        // 2) 角色前后 Z 轴透视收缩（向后贴脑收短 / 向前探竖伸展）+ 左右透视缩窄 + 弹性压弹
+        const fLen = rt >= 0 ? (e3.retractShort ?? e3.foldShort ?? 0.48) : (e3.perkStretch ?? 0.32);
+        const sWid = sw >= 0 ? 0.07 : 0.16;
+        const sShr = e3.swivelShear ?? 0.10;
+        const fAng = rt >= 0 ? (e3.foldTilt ?? 0.24) : 0.14;
+        const swAng = sw < 0 ? -(e3.swivelOutTilt ?? 0.24) * sw : -(e3.swivelInTilt ?? 0.15) * sw;
+        // 前后收缩立体锥度：往脑后压耳时耳根微厚、耳尖远端透视略收窄
+        const rtTaper = rt > 0 ? (1 + rt * wRoot * lerp(0.08, -0.09, sstep(0.25, 0.95, t))) : (1 - rt * 0.04 * wRoot);
+        along = along * (1 + q * wRoot) * (1 - fLen * rt * wRoot) + sShr * sw * across * wRoot;
+        across = across * (1 - 0.30 * q * wRoot) * (1 + sWid * sw * wRoot) * rtTaper;
         const X = along * s.ux + across * s.nx, Y = along * s.uy + across * s.ny;
         const rr = Math.min(Math.hypot(dx, dy) / s.rad, 1);
         const aBase = s.phi + (s.phi2 - s.phi) * (s.bendPow ? Math.pow(rr, s.bendPow) : rr);
-        const a = (aBase + s.side * fAng * fd * tPow) * wRoot;
+        // 统一以耳根中线为刚体转轴，沿 wRoot 平滑过渡，外侧连接刘海毛簇（along<=0）纹丝不动
+        const a = (aBase + s.side * (fAng * rt + swAng) * (firm ? 1.0 : tPow)) * wRoot;
         const ca = Math.cos(a), sa = Math.sin(a);
         out[0] = s.px + X * ca - Y * sa; out[1] = s.py + X * sa + Y * ca;
         return;
@@ -256,21 +352,22 @@ export function setupPhysics(env) {
     // hang: true（書かなければ前と同じ）: 板には、支点だけで乗る。形には、板の伸び縮みを写さず、頭のかしげだけを写す（飾りから下がっている鎖・しずく。
     // 飾りは、髪の面に寝ているので、奥へ向くと幅が縮むが、そこから下がっている真珠は、丸いまま）
     const hang = !!(s.hang && fr);
-    return {
+    const earPart = s.earParts && s.earParts[L.name] ? s.earParts[L.name] : null;
+    const partObj = {
       cell: s.cell || (s.type === 'pendulum' || s.type === 'sprout' ? 14 : s.type === 'cloth' ? 24 : s.type === 'skirt' || s.type === 'arm' ? 28 : 40), phys: s,
       deform: (x, y, out) => {
         if (hang) {
-          physShift(s, x, y, tmpP);
+          physShift(s, x, y, tmpP, earPart);
           const lx = tmpP[0] - s.px, ly = tmpP[1] - s.py;
           let qx = s.px, qy = s.py;
-          for (let i = 1; i < chain.length; i++) { physShift(chain[i], qx, qy, tmpP); qx = tmpP[0]; qy = tmpP[1]; }
+          for (let i = 1; i < chain.length; i++) { physShift(chain[i], qx, qy, tmpP, null); qx = tmpP[0]; qy = tmpP[1]; }
           fr.apply(qx, qy, out);
           const a = Math.atan2(pose.sr, pose.cr), ca = Math.cos(a), sa = Math.sin(a);
           out[0] += lx * ca - ly * sa; out[1] += lx * sa + ly * ca;
           return;
         }
         tmpP[0] = x; tmpP[1] = y;
-        for (const c of chain) physShift(c, tmpP[0], tmpP[1], tmpP);
+        for (const c of chain) physShift(c, tmpP[0], tmpP[1], tmpP, c === s ? earPart : null);
         const sx = tmpP[0], sy = tmpP[1];
         if (fr) fr.apply(sx, sy, out);
         else if (att === 'body' && rootS.type === 'skirt') {
@@ -289,10 +386,20 @@ export function setupPhysics(env) {
         }
         else if (att === 'body') bodyT(sx, sy, out);
         else if (att === 'skin') { surfMap(SKIN, sx, sy, out); headPose(out); }   // 頭の面に沿う（耳と同じ。頭の横の結び目など。頭の端の外の物は、端と一緒に動く）
+        else if (att === 'clumpFront') { surfMap(SHELL.clumpFront, sx, sy, out); headPose(out); }   // 前髪・横髪と完全同一曲面（獣耳外側の前髪接合を 0px ズレで同期）
         else if (att === 'pin') env.pin.apply(sx, sy, out);
         else { surfMap(SHELL.hat, sx, sy, out); hairPose(sx, sy, out); }
       },
     };
+    if (earPart === 'inner' && s.ear3d && !s.ear3d.live2d) {
+      // 深度外转露耳背或大幅向后贴脑收缩时，粉耳窝自然隐入耳背/耳毛后方（前耳毛保持清晰实色不发虚）
+      partObj.alpha = () => {
+        const swOut = clamp(-(s.swivel || 0), 0, 1);
+        const rtIn = clamp(s.fold || 0, 0, 1);
+        return lerp(1.0, 0.08, sstep(0.56, 0.98, swOut)) * lerp(1.0, 0.34, sstep(0.45, 0.98, rtIn));
+      };
+    }
+    return partObj;
   }
   let bodyVX = 0, lastBodyX = null, bodyVY = 0, lastBodyY = null;
   function stepPhys(dt, dv, dvy, roll, time) {
@@ -308,12 +415,17 @@ export function setupPhysics(env) {
     for (const s of PHYS) {
       if (s.ear3d && earTest) {
         const sd = s.side;
-        s.by = 0;
-        if (earTest === 'in') { s.phi = s.phi2 = -sd * 0.10; s.fold = -0.14; s.swivel = 0.45; }
-        else if (earTest === 'out') { s.phi = s.phi2 = sd * 0.13; s.fold = 0.18; s.swivel = -0.62; }
-        else if (earTest === 'fold') { s.phi = s.phi2 = sd * 0.18; s.fold = 0.35; s.swivel = -0.40; }
-        else if (earTest === 'swivel') { s.phi = s.phi2 = sd < 0 ? -0.12 : -0.08; s.fold = sd < 0 ? 0.14 : -0.10; s.swivel = sd < 0 ? -0.68 : 0.50; }
-        else if (earTest === 'perk') { s.phi = s.phi2 = -sd * 0.11; s.fold = -0.20; s.swivel = 0.42; }
+        s.by = 0; s.wf = 0;
+        if (earTest === 'perk') { s.phi = s.phi2 = -sd * 0.06; s.fold = -0.32; s.swivel = 0.55; }
+        else if (earTest === 'retractMid' || earTest === 'droopMid') { s.phi = s.phi2 = sd * 0.04; s.fold = 0.45; s.swivel = -0.28; }
+        else if (earTest === 'retract' || earTest === 'droop') { s.phi = s.phi2 = sd * 0.08; s.fold = 0.88; s.swivel = -0.50; }
+        else if (earTest === 'retractOut') { s.phi = s.phi2 = sd * 0.14; s.fold = 0.72; s.swivel = -0.75; }
+        else if (earTest === 'in') { s.phi = s.phi2 = -sd * 0.08; s.fold = -0.18; s.swivel = 0.72; }
+        else if (earTest === 'out') { s.phi = s.phi2 = sd * 0.10; s.fold = 0.32; s.swivel = -0.72; }
+        else if (earTest === 'fold') { s.phi = s.phi2 = sd * 0.12; s.fold = 0.90; s.swivel = -0.52; }
+        else if (earTest === 'swivel' || earTest === 'listen') { s.phi = s.phi2 = sd < 0 ? -0.09 : -0.04; s.fold = sd < 0 ? 0.48 : -0.22; s.swivel = sd < 0 ? -0.58 : 0.46; }
+        else if (earTest === 'shy') { s.phi = s.phi2 = sd < 0 ? -0.08 : 0.04; s.fold = sd < 0 ? 0.62 : 0.34; s.swivel = sd < 0 ? -0.46 : -0.18; }
+        else if (earTest === 'bounce' || earTest === 'flick') { s.phi = 0.14; s.phi2 = 0.28; s.by = -0.04; s.fold = 0.16; s.wf = -2.2; s.swivel = -sd * 0.28; }
         continue;
       }
       if (forcedPhys !== null || forcedSway !== null) {
@@ -464,20 +576,21 @@ export function setupPhysics(env) {
       if (s.ear3d) {
         const e3 = s.ear3d, sd = s.side, firm = !!e3.firm;
         const exFd = e3.exprFold ? (e3.exprFold[env.exprName] || 0) : 0;
-        // 姿态联动：近耳微展、远耳轻后旋；抬头微后收、低头微前立
+        const exSw = e3.exprSwivel ? (e3.exprSwivel[env.exprName] || 0) : 0;
+        // 姿态联动：近耳微展正对镜头、远耳自然外旋透视收窄；抬头微压耳后收、低头微前立
         const yawNear = -sd * pose.sinY;
-        const swPose = yawNear * (e3.yawSwivel ?? 0.55);
-        const fdPose = (pose.sinP > 0 ? pose.sinP * (e3.pitchUpFold ?? 0.28) : pose.sinP * (e3.pitchDownFold ?? 0.20));
+        const swPose = yawNear * (e3.yawSwivel ?? 0.68);
+        const fdPose = (pose.sinP > 0 ? pose.sinP * (e3.pitchUpFold ?? 0.34) : pose.sinP * (e3.pitchDownFold ?? 0.22));
         const brIdle = env.idle ? 1 : 0;
-        const brFd = brIdle * (firm ? 0.015 : 0.035) * Math.sin(time * 0.0016 + s.seed * 1.4);
-        const brSw = brIdle * (firm ? 0.032 : 0.065) * Math.sin(time * 0.0012 + s.seed * 2.3 + 0.9);
+        const brFd = brIdle * (firm ? 0.022 : 0.035) * Math.sin(time * 0.0016 + s.seed * 1.4);
+        const brSw = brIdle * (firm ? 0.055 : 0.075) * Math.sin(time * 0.0012 + s.seed * 2.3 + 0.9);
         if (s.holdT > 0) {
           s.holdT -= dt;
           if (s.holdT <= 0) { s.holdSw = 0; s.holdFd = 0; s.holdPhi = 0; }
         }
         rest += s.holdPhi;
         if (s.twitch && env.idle) {
-          const tw = s.twitch, ev = tw.every || [2.6, 6.0];
+          const tw = s.twitch, ev = tw.every || [2.2, 5.2];
           const nextRnd = (i) => {
             if (!earSim) return Math.random();
             const v = Math.sin((s.seed + 1) * 12.9898 + i * 78.233) * 43758.5453;
@@ -486,29 +599,57 @@ export function setupPhysics(env) {
           if (s.twT === undefined) { s.twI = 0; s.twL = 0; s.twMode = 0; s.twT = ev[0] * 0.65 + (ev[1] - ev[0]) * nextRnd(0); }
           s.twT -= dt;
           if (s.twT <= 0) {
-            const kick = Math.abs(tw.kick || 1.15) * (0.85 + 0.30 * nextRnd(++s.twI));
-            if (firm) {
-              // 硬朗狐耳模式：克制的「向外微转听声 / 向内微收警觉 / 偶尔短促轻抖」，干脆不发软
+            const kick = Math.abs(tw.kick || 1.35) * (0.85 + 0.30 * nextRnd(++s.twI));
+            if (e3.live2d) {
+              // 正统 Live2D 灵动狐耳待机动作：干脆 2 拍抖耳（50%）/ 轻侧倾听声（30%）/ 警觉微竖（20%），始终保持尖耳高颜值
               const r = nextRnd(++s.twI);
-              if (r < 0.46) {
-                // 向外稍微转一下（微转 6~8° + 耳廓轻微收窄，停 0.45~0.85s 利落回正）
-                s.holdSw = -(0.52 + 0.18 * nextRnd(++s.twI));
-                s.holdFd = 0.14 + 0.06 * nextRnd(++s.twI);
-                s.holdPhi = sd * (0.105 + 0.035 * nextRnd(++s.twI));
-                s.holdT = 0.45 + 0.40 * nextRnd(++s.twI);
-                s.ws -= 1.6;
+              if (r < 0.50) {
+                s.w += sd * kick; s.w2 += sd * kick * 1.35;
+                s.wf += 2.6; s.ws -= 2.2;
+                s.holdT = 0; s.holdSw = 0; s.holdFd = 0; s.holdPhi = 0;
               } else if (r < 0.80) {
-                // 向内稍微收一下（微收 5~6° + 微微绷挺，停 0.35~0.70s 利落回正）
-                s.holdSw = 0.38 + 0.16 * nextRnd(++s.twI);
-                s.holdFd = -(0.10 + 0.05 * nextRnd(++s.twI));
-                s.holdPhi = -sd * (0.085 + 0.028 * nextRnd(++s.twI));
-                s.holdT = 0.35 + 0.35 * nextRnd(++s.twI);
-                s.ws += 1.4;
+                s.holdFd = 0.28 + 0.18 * nextRnd(++s.twI);
+                s.holdSw = -(0.42 + 0.22 * nextRnd(++s.twI));
+                s.holdPhi = sd * (0.06 + 0.04 * nextRnd(++s.twI));
+                s.holdT = 0.65 + 0.55 * nextRnd(++s.twI);
+                s.wf += 1.6; s.ws -= 1.8;
               } else {
-                // 偶尔一次极干脆的短促微抖（随机向内或向外，0.15s 内收稳）
-                const dir = nextRnd(++s.twI) < 0.5 ? -1 : 1;
-                s.w += dir * sd * kick; s.w2 += dir * sd * kick * 1.1;
-                s.ws -= dir * 2.2; s.wf += dir * 0.9;
+                s.holdFd = -(0.18 + 0.12 * nextRnd(++s.twI));
+                s.holdSw = 0.35 + 0.22 * nextRnd(++s.twI);
+                s.holdPhi = -sd * (0.05 + 0.03 * nextRnd(++s.twI));
+                s.holdT = 0.50 + 0.40 * nextRnd(++s.twI);
+                s.wf -= 1.6; s.ws += 1.6;
+              }
+              s.twT = (s.holdT || 0) + ev[0] + (ev[1] - ev[0]) * nextRnd(++s.twI);
+            } else if (firm) {
+              // 真 Furry 狐耳四类异步独立动作：向后贴脑收缩 / 单耳外转露耳背 / 前探竖耳 / 干脆 2 拍抖耳
+              const r = nextRnd(++s.twI);
+              if (r < 0.32) {
+                // 角色前后轴向后收缩压耳（耳身明显收短贴向脑后 + 轻外转，停 0.60~1.15s 后弹性弹起）
+                s.holdFd = 0.62 + 0.26 * nextRnd(++s.twI);
+                s.holdSw = -(0.16 + 0.24 * nextRnd(++s.twI));
+                s.holdPhi = sd * (0.07 + 0.05 * nextRnd(++s.twI));
+                s.holdT = 0.60 + 0.55 * nextRnd(++s.twI);
+                s.wf += 2.6;
+              } else if (r < 0.60) {
+                // 单耳向外侧旋转露耳背听声（粉耳隐入白耳背后 + 外倾，停 0.65~1.25s 后利落回正）
+                s.holdSw = -(0.82 + 0.16 * nextRnd(++s.twI));
+                s.holdFd = 0.18 + 0.14 * nextRnd(++s.twI);
+                s.holdPhi = sd * (0.13 + 0.05 * nextRnd(++s.twI));
+                s.holdT = 0.65 + 0.60 * nextRnd(++s.twI);
+                s.ws -= 3.0;
+              } else if (r < 0.80) {
+                // 前探竖耳聚焦（前后轴前探伸展 + 粉耳居中敞开，停 0.50~0.90s）
+                s.holdFd = -(0.24 + 0.14 * nextRnd(++s.twI));
+                s.holdSw = 0.60 + 0.24 * nextRnd(++s.twI);
+                s.holdPhi = -sd * (0.075 + 0.035 * nextRnd(++s.twI));
+                s.holdT = 0.50 + 0.40 * nextRnd(++s.twI);
+                s.wf -= 2.2; s.ws += 2.4;
+              } else {
+                // 经典 Furry 干脆 2 拍短促抖耳（快甩＋前后轻缩弹回，利落有弹性）
+                const dir = nextRnd(++s.twI) < 0.65 ? 1 : -1;
+                s.w += dir * sd * kick; s.w2 += dir * sd * kick * 1.25;
+                s.ws -= dir * 4.2; s.wf += 2.8;
                 s.holdT = 0; s.holdSw = 0; s.holdFd = 0; s.holdPhi = 0;
               }
               s.twT = (s.holdT || 0) + ev[0] + (ev[1] - ev[0]) * nextRnd(++s.twI);
@@ -545,21 +686,21 @@ export function setupPhysics(env) {
             }
           }
         }
-        // 点头与转头惯性（firm 模式下大幅收敛，保持软骨硬朗不发晃）
-        const inScale = firm ? 0.28 : 1.0;
-        s.wf += ((ay * sg) / 950 + (Math.abs(a) * sg) / 5500) * inScale;
-        s.ws -= ((sd * a * sg) / 900) * inScale;
-        const fdRest = clamp(exFd + fdPose + s.holdFd + brFd, -0.35, 0.60);
-        const swRest = clamp(swPose + s.holdSw + brSw, -0.85, 0.85);
-        const kf = e3.kf ?? (firm ? 140 : 72), cf = e3.cf ?? (firm ? 12.5 : 6.2);
-        const ks = e3.ks ?? (firm ? 125 : 64), cs = e3.cs ?? (firm ? 11.0 : 5.6);
+        // 头部运动弹性惯性：点头/抬头触发前后收缩回弹，左右晃头触发左右翻转视差与清脆摆耳
+        const inScale = typeof e3.inertia === 'number' ? e3.inertia : (firm ? 0.80 : 1.0);
+        s.wf += ((-ay * sg) / 700 + (Math.abs(a) * sg) / 3600) * inScale;
+        s.ws -= ((sd * a * sg) / 680) * inScale;
+        const fdRest = clamp(exFd + fdPose + s.holdFd + brFd, -0.42, 0.96);
+        const swRest = clamp(exSw + swPose + s.holdSw + brSw, -0.96, 0.92);
+        const kf = e3.kf ?? (firm ? 108 : 72), cf = e3.cf ?? (firm ? 7.4 : 6.2);
+        const ks = e3.ks ?? (firm ? 105 : 64), cs = e3.cs ?? (firm ? 7.6 : 5.6);
         for (let i = 0; i < steps; i++) {
           s.wf += (-kf * (s.fold - fdRest) - cf * s.wf) * h;
           s.fold += s.wf * h;
           s.ws += (-ks * (s.swivel - swRest) - cs * s.ws) * h;
           s.swivel += s.ws * h;
         }
-        s.fold = clamp(s.fold, -0.45, 0.75);
+        s.fold = clamp(s.fold, -0.45, 1.00);
         s.swivel = clamp(s.swivel, -1, 1);
       } else if (s.twitch && env.idle) {   // ときどきの「ぴくっ」（spec.twitch）。間は、揺れ物ごとに決まった並び（撮り直しても同じ）
         const tw = s.twitch, ev = tw.every || [4, 9], rnd = (i) => { const v = Math.sin((s.seed + 1) * 12.9898 + i * 78.233) * 43758.5453; return v - Math.floor(v); };

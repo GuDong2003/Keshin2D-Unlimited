@@ -55,15 +55,21 @@ export async function setupParts(env) {
     return p;
   }
   const BROW_AMP = typeof model.browAmp === 'number' ? model.browAmp : 16;
+  const BROW_ANG = typeof model.browAngAmp === 'number' ? model.browAngAmp : 0.3;
+  const BROW_FORM = typeof model.browFormAmp === 'number' ? model.browFormAmp : 11;
+  const BROW_IN = typeof model.browInAmp === 'number' ? model.browInAmp : 0;
   function browPart(L, key) {
     const g = brows[key], side = key === 'R' ? 1 : -1;
     return {
       cell: 14,
       deform: (x, y, out) => {
-        const a = env.F.browAngle * side * 0.3, lx = x - g.ax, ly = y - g.ay;
+        const bY = env.F.browY + (key === 'R' ? (env.F.browYR || 0) : (env.F.browYL || 0));
+        const bA = env.F.browAngle + (key === 'R' ? (env.F.browAngleR || 0) : (env.F.browAngleL || 0));
+        const a = bA * side * BROW_ANG, lx = x - g.ax, ly = y - g.ay;
         const ca = Math.cos(a), sa = Math.sin(a);
-        const bend = env.F.browForm ? -env.F.browForm * 11 * (1 - Math.min(1, (lx / (0.5 * L.w)) ** 2)) : 0;   // まん中が上がる（+）・下がる（−）
-        g.apply(g.ax + lx * ca - ly * sa, g.ay + lx * sa + ly * ca - env.F.browY * BROW_AMP + bend, out);
+        const bend = env.F.browForm ? -env.F.browForm * BROW_FORM * (1 - Math.min(1, (lx / (0.5 * L.w)) ** 2)) : 0;   // まん中が上がる（+）・下がる（−）
+        const dxIn = BROW_IN ? side * clamp((env.F.browIn || 0) + Math.abs(bA) * 0.22, -0.5, 1.2) * BROW_IN : 0;
+        g.apply(g.ax + lx * ca - ly * sa + dxIn, g.ay + lx * sa + ly * ca - bY * BROW_AMP + bend, out);
       },
     };
   }
@@ -101,11 +107,13 @@ export async function setupParts(env) {
   const ehRigid = !!(EH && EH.rigid);
   const ehAnchorY = EH && typeof EH.anchorY === 'number' ? EH.anchorY : 898;
   const ehNearIn = EH && typeof EH.nearIn === 'number' ? EH.nearIn : 0;
+  const ehOverThr = EH && typeof EH.overThr === 'number' ? Math.max(0.02, EH.overThr) : 0.075;
   const ehZUp = EH && typeof EH.zUp === 'number' ? EH.zUp : -0.79;
   const ehZDown = EH && typeof EH.zDown === 'number' ? EH.zDown : 0;
   function earDeform(x, y, out) {
     const sgn = x < HX ? -1 : 1;
-    const yRef = ehRigid ? ehAnchorY : y;
+    const followContour = !!(EH && EH.followContour && sgn * pose.sinY <= 0);
+    const yRef = (ehRigid && !followContour) ? ehAnchorY : y;
     const Rf = SKIN.R(yRef) + EDGE_BAND, xe = HX + sgn * Rf;
     surfMap(SKIN, xe, yRef, tmp2);                       // その高さでの顔の端の行き先
     const tl = ST.tiltT * (y - TILT_Y0);                 // 斜めのときの傾きのぶんは、耳の全体に、そのまま足す（先だけ残さない）
@@ -113,11 +121,22 @@ export async function setupParts(env) {
     if (sgn * pose.sinY > 0) {
       const t = clamp(as / ehRef, 0, 1);
       out[0] = x + D - sgn * ehMax * (ehPow === 1 ? t : Math.pow(t, ehPow)) + tl;                // 奥側: 顔の裏へ
+    } else if (followContour) {
+      // 近側耳: 顔線が完全に淡え切るまで耳根は輪郭線と 1:1 密着させ、淡え切った後だけ穏やかに頬側へ回り込む
+      const tIn = sstep(ehOverThr * 0.85, Math.max(ehOverThr + 0.04, ehRef), as);
+      const outW = clamp((Math.abs(x - HX) - Rf) / 95, 0, 1);
+      out[0] = x + D - sgn * ehNearIn * tIn * (0.45 + 0.55 * (1 - outW)) + tl;
     } else if (ehRigid) {
       const t = clamp(as / ehRef, 0, 1);
       out[0] = x + D - sgn * ehNearIn * t + tl;                                                  // 手前側: 剛体で自然に顔側へ回り込む
     } else out[0] = x + D * lerp(1, ehNear, clamp((Math.abs(x - HX) - Rf) / 80, 0, 1)) + tl;     // 手前側: 付け根はついていき、先は残る
-    if (ehRigid) {
+    if (followContour) {
+      // 上下も耳根の頬輪郭（tmp2[1]）に密着させ、外耳先だけわずかに後ろ奥行きを効かせる
+      const zP = pose.sinP >= 0 ? ehZUp : ehZDown;
+      const earY = y + (pitchY(y, zP * R0 * pose.cosY) - y);
+      const outW = clamp((Math.abs(x - HX) - Rf) / 110, 0, 1);
+      out[1] = lerp(tmp2[1], earY, outW * 0.45);
+    } else if (ehRigid) {
       const zP = pose.sinP >= 0 ? ehZUp : ehZDown;
       out[1] = y + (pitchY(ehAnchorY, zP * R0 * pose.cosY) - ehAnchorY);
     } else {
@@ -306,6 +325,24 @@ export async function setupParts(env) {
           faOut[3] = amt;
           return faOut;
         };
+        const EHf = model.earHide && typeof model.earHide === 'object' ? model.earHide : null;
+        if (EHf && (EHf.overFace || EHf.betweenFaceAndLine) && typeof EHf.overFadeStart === 'number') {
+          const yTopE = typeof EHf.earLineTop === 'number' ? EHf.earLineTop : 826;
+          const yBotE = typeof EHf.earLineBot === 'number' ? EHf.earLineBot : 962;
+          const yMidUV = clamp((0.5 * (yTopE + yBotE) - L.y) / Math.max(1, L.h), 0, 1);
+          const yHalfUV = clamp((0.5 * (yBotE - yTopE)) / Math.max(1, L.h), 0.02, 0.35);
+          const s0 = Math.max(0, EHf.overFadeStart);
+          const s1 = typeof EHf.overThr === 'number' ? Math.max(s0 + 0.01, EHf.overThr) : (s0 + 0.14);
+          const feOut = new Float32Array(4);
+          p.fadeEar = () => {
+            const amt = sstep(s0, s1, Math.abs(pose.sinY));
+            feOut[0] = pose.sinY < 0 ? 1 : -1;   // 左转(sinY<0)淡出画面右侧近耳(+1)，右转(sinY>0)淡出画面左侧近耳(-1)
+            feOut[1] = yMidUV;
+            feOut[2] = yHalfUV;
+            feOut[3] = amt;
+            return feOut;
+          };
+        }
       }
       if (isChin) {
         const p0 = typeof CC.pitch0 === 'number' ? CC.pitch0 : 0.05;

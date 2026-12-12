@@ -23,6 +23,7 @@ export function setupGL(env) {
       uniform vec4 uSel1; uniform vec4 uSel2; uniform vec3 uTint;
       uniform vec4 uFadeArc;      // (center, halfWidth, feather, amount) 连续角度滑移脸线渐隐
       uniform vec4 uFadeMap;      // (ox, sx, oy, sy) 将 vUV 映射为 (沿下颚弧位置 s, 纵向权重 vY)
+      uniform vec4 uFadeEar;      // (sideSign, yMidUV, yHalfUV, amount) 近耳根脸线连续预淡出（配合无感切层）
       uniform int uScramble;
       uniform vec4 uTileGrid;     // (gx, gy, ow/(gx*tw), oh/(gy*th))
       uniform vec4 uTileCell;     // (pad/cw, pad/ch, tw/cw, th/ch)
@@ -57,6 +58,12 @@ export function setupGL(env) {
           float wArc = 1.0 - smoothstep(0.0, max(uFadeArc.z, 0.001), d);
           f *= 1.0 - uFadeArc.w * wY * wArc;
         }
+        if (uFadeEar.w > 0.001) {
+          float sSide = (uFadeMap.x + vUV.x * uFadeMap.y) * uFadeEar.x;
+          float wSide = smoothstep(0.65, 0.95, sSide);
+          float wEarY = 1.0 - smoothstep(uFadeEar.z, uFadeEar.z + 0.035, abs(vUV.y - uFadeEar.y));
+          f *= 1.0 - uFadeEar.w * wSide * wEarY;
+        }
         c *= uAlpha * f;
         if (uMode == 1) o = vec4(vec3(1.0 - c.a) + c.rgb, 1.0); else o = c;
       }`));
@@ -68,12 +75,13 @@ export function setupGL(env) {
   })();
   gl.useProgram(prog);
   const U = {};
-  for (const n of ['uView', 'uTex', 'uMask', 'uAlpha', 'uMode', 'uSel1', 'uSel2', 'uTint', 'uFadeArc', 'uFadeMap', 'uScramble', 'uTileGrid', 'uTileCell', 'uTileMap']) {
+  for (const n of ['uView', 'uTex', 'uMask', 'uAlpha', 'uMode', 'uSel1', 'uSel2', 'uTint', 'uFadeArc', 'uFadeMap', 'uFadeEar', 'uScramble', 'uTileGrid', 'uTileCell', 'uTileMap']) {
     U[n] = gl.getUniformLocation(prog, n);
   }
   gl.uniform3f(U.uTint, 1, 1, 1);
   gl.uniform4f(U.uFadeArc, 0, 0, 0.25, 0);
   gl.uniform4f(U.uFadeMap, 0, 1, 0, 1);
+  gl.uniform4f(U.uFadeEar, 0, 0.7, 0.1, 0);
   gl.uniform1i(U.uTex, 0);
   gl.uniform1i(U.uMask, 1);
   gl.uniform1i(U.uScramble, 0);

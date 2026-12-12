@@ -78,6 +78,9 @@ export function setupRender(env) {
     F.browY = clamp(F.browY + ex.browY + browLink, -1.2, 1.2);
     F.browAngle = clamp(F.browAngle + ex.browAngle, -1.2, 1.2);
     F.browShow = clamp(F.browShow + ex.browShow, 0, 1);
+    F.browYR = clamp(ex.browYR || 0, -1.2, 1.2); F.browYL = clamp(ex.browYL || 0, -1.2, 1.2);
+    F.browAngleR = clamp(ex.browAngleR || 0, -1.2, 1.2); F.browAngleL = clamp(ex.browAngleL || 0, -1.2, 1.2);
+    F.browIn = clamp(ex.browIn || 0, -0.6, 1.2);
     F.eyeTilt = clamp(F.eyeTilt + ex.eyeTilt, -1, 1); F.eyeJito = clamp(F.eyeJito + ex.eyeJito, 0, 1); F.eyeShut = clamp(F.eyeShut + ex.eyeShut, 0, 1);
     F.irisSize = clamp(F.irisSize + ex.irisSize, -1, 1); F.cheek = clamp(F.cheek + ex.cheek, 0, 1); F.browForm = clamp(F.browForm + ex.browForm, -1.2, 1.2);
     F.mouthOpen = clamp(F.mouthOpen + ex.mouthOpen * (ST.micOn ? 0.3 : 1), 0, 1);
@@ -210,13 +213,14 @@ export function setupRender(env) {
       setBlend(L.blend === 'multiply');
       setMask(p.lashFree && tune.lash > 0 ? NONE : p.sel1, p.sel2);   // まつげは、顔の輪郭の外へ出てよい（白目と瞳は、顔の中だけ）
       if (d.tint) gl.uniform3fv(U.uTint, d.tint);
-      if (p.fadeArc) {
-        const fa = p.fadeArc();
+      if (p.fadeArc || p.fadeEar) {
         gl.uniform4fv(U.uFadeMap, p.fadeMap);
-        gl.uniform4fv(U.uFadeArc, fa);
+        if (p.fadeArc) gl.uniform4fv(U.uFadeArc, p.fadeArc());
+        if (p.fadeEar) gl.uniform4fv(U.uFadeEar, p.fadeEar());
       }
       drawRaw(p.mesh, p.tex, a, p.sc);
       if (p.fadeArc) gl.uniform4f(U.uFadeArc, 0, 0, 0.25, 0);
+      if (p.fadeEar) gl.uniform4f(U.uFadeEar, 0, 0.7, 0.1, 0);
       if (d.tint) gl.uniform3f(U.uTint, 1, 1, 1);
     }
     // WebGL 全屏自动滚动水印（在角色帧末尾直接合成到画布）
