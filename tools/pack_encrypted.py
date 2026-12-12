@@ -45,37 +45,46 @@ def load_font(size):
     return ImageFont.load_default()
 
 
-def embed_subtle_watermark(im, text):
-    """Bake an ultra-subtle forensic watermark strictly inside opaque interior pixels."""
+def embed_subtle_watermark(im, text, strength=1.0):
+    """Bake a luminance-adaptive micro-forensic watermark strictly inside opaque interior pixels.
+
+    Uses tiny luminance-proportional RGB perturbation (~2-3.5 / 255, damped on dark cloth) so the
+    baked mark stays virtually invisible to the naked eye (especially on dark fabrics where white
+    overlays stand out), while remaining recoverable under forensic contrast amplification.
+    """
     arr = np.array(im.convert("RGBA"), dtype=np.float32)
     h, w = arr.shape[:2]
     opaque = arr[..., 3] > 210
-    if opaque.sum() < 12000:
+    if opaque.sum() < 12000 or strength <= 0:
         return im
 
-    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    # Draw rotated stamp grid on slightly larger canvas then crop center
+    # Draw rotated stamp mask on slightly larger grayscale canvas then crop center
     diag = int(math.hypot(w, h)) + 64
-    big = Image.new("RGBA", (diag, diag), (0, 0, 0, 0))
+    big = Image.new("L", (diag, diag), 0)
     dr = ImageDraw.Draw(big)
     font = load_font(max(18, min(32, w // 18)))
-    step_x = max(180, w // 3)
-    step_y = max(130, h // 4)
+    step_x = max(210, w // 3)
+    step_y = max(150, h // 4)
     for row, y in enumerate(range(30, diag, step_y)):
         x_off = (step_x // 2) if (row % 2 == 1) else 0
         for x in range(-step_x + x_off, diag, step_x):
-            dr.text((x + 1, y + 1), text, fill=(18, 24, 42, 16), font=font)
-            dr.text((x, y), text, fill=(255, 255, 255, 18), font=font)
+            dr.text((x, y), text, fill=255, font=font)
     big = big.rotate(24, resample=Image.Resampling.BICUBIC, expand=False)
     ox = (diag - w) // 2
     oy = (diag - h) // 2
-    overlay = big.crop((ox, oy, ox + w, oy + h))
+    mask = (np.array(big.crop((ox, oy, ox + w, oy + h)), dtype=np.float32) / 255.0) * opaque.astype(np.float32)
 
-    ov = np.array(overlay, dtype=np.float32)
-    ov_a = (ov[..., 3] / 255.0) * opaque.astype(np.float32)
-    ov_a3 = ov_a[..., None]
-    arr[..., :3] = arr[..., :3] * (1.0 - ov_a3) + ov[..., :3] * ov_a3
-    return Image.fromarray(np.clip(np.round(arr), 0, 255).astype(np.uint8), "RGBA")
+    # Luminance-adaptive micro-perturbation:
+    # - Dark regions (lum < 110): gentle +1.6..+3.2 lift (damped so dark navy cloth never shows glowing text!)
+    # - Light regions (lum >= 110): gentle -2.2..-3.6 dip (subtle on white hair/shirt/skin)
+    lum = 0.299 * arr[..., 0] + 0.587 * arr[..., 1] + 0.114 * arr[..., 2]
+    dark_delta = (1.5 + 0.016 * np.clip(lum, 0.0, 110.0)) * strength
+    light_delta = -(2.2 + 0.010 * np.clip(lum - 110.0, 0.0, 145.0)) * strength
+    # Smooth transition across mid-tones (lum 95..125)
+    t_mid = np.clip((lum - 95.0) / 30.0, 0.0, 1.0)
+    delta = dark_delta * (1.0 - t_mid) + light_delta * t_mid
+    arr[..., :3] = np.clip(arr[..., :3] + (delta * mask)[..., None], 0.0, 255.0)
+    return Image.fromarray(np.round(arr).astype(np.uint8), "RGBA")
 
 
 def tile_scramble(im, grid=8, pad=2, rng=None):
@@ -132,7 +141,7 @@ def encode_image(im, fmt="webp", quality=94, lossless=False):
 
 
 def pack_model(model_name, out_dir, scale=0.65, tile=8, min_scramble=256,
-               embed_wm="", label="", webp_quality=94, fmt="webp"):
+               embed_wm="", embed_wm_strength=1.0, label="", webp_quality=94, fmt="webp"):
     model_dir = os.path.join(ROOT, "models", model_name)
     model_json_path = os.path.join(model_dir, "model.json")
     if not os.path.isfile(model_json_path):
@@ -164,8 +173,8 @@ def pack_model(model_name, out_dir, scale=0.65, tile=8, min_scramble=256,
             im = im.resize((nw, nh), Image.Resampling.LANCZOS)
 
         # Optional ultra-subtle baked watermark on large non-face layers (body/clothes/hair/tail)
-        if embed_wm and im.width >= 420 and im.height >= 420 and not path.startswith(embed_skip_paths):
-            im = embed_subtle_watermark(im, embed_wm)
+        if embed_wm and embed_wm_strength > 0 and im.width >= 420 and im.height >= 420 and not path.startswith(embed_skip_paths):
+            im = embed_subtle_watermark(im, embed_wm, strength=embed_wm_strength)
 
         # Tile-scramble large body/head/hair/clothes/ear layers; keep tiny eyes/mouths unscrambled
         if tile >= 2 and im.width >= min_scramble and im.height >= min_scramble and not is_crisp_detail:
@@ -248,6 +257,7 @@ def main():
     ap.add_argument("--tile", type=int, default=8, help="Tile scramble grid NxN for large layers (0=off, default 8)")
     ap.add_argument("--min-scramble", type=int, default=256, help="Min scaled width & height to tile-scramble (default 256)")
     ap.add_argument("--embed-wm", default="", help="Optional ultra-subtle baked texture watermark text")
+    ap.add_argument("--embed-wm-strength", type=float, default=1.0, help="Baked forensic watermark strength multiplier (default 1.0 = ultra-subtle ~2-3/255)")
     ap.add_argument("--label", default="", help="Display name for model")
     ap.add_argument("--quality", type=int, default=94, help="WebP quality (default 94)")
     ap.add_argument("--format", choices=["webp", "png"], default="webp")
@@ -259,6 +269,7 @@ def main():
         tile=args.tile,
         min_scramble=args.min_scramble,
         embed_wm=args.embed_wm,
+        embed_wm_strength=args.embed_wm_strength,
         label=args.label,
         webp_quality=args.quality,
         fmt=args.format,
