@@ -125,6 +125,88 @@ if (model.keyEye || model.keyMouth) {
 const LAYERS = model.layers;
 const byName = {};
 for (const L of LAYERS) byName[L.name] = L;
+
+// ---- 换装与鞋袜（model.wardrobe，通用数据驱动；无配置时完全透明不生效） ----
+const WD_CFG = model.wardrobe && Array.isArray(model.wardrobe.slots) && model.wardrobe.slots.length ? model.wardrobe : null;
+const WD_ALL_LAYERS = new Set();
+const WD_ACTIVE_LAYERS = new Set();
+const WD_STATE = {};
+let wdSync = WD_CFG ? WD_CFG.syncDefault !== false : true;
+const WD_KEY = MODEL_NAME + '.wardrobe.v1';
+const wdListeners = [];
+let wdKickFn = null;
+
+function wdNormalizeItem(slot, itemId) {
+  const items = slot.items || [];
+  if (itemId === 'none') return slot.allowNone ? 'none' : (slot.default || (items[0] && items[0].id) || '');
+  if (items.some((x) => x.id === itemId)) return itemId;
+  if (slot.default === 'none' && slot.allowNone) return 'none';
+  return (items.some((x) => x.id === slot.default) ? slot.default : (items[0] && items[0].id)) || (slot.allowNone ? 'none' : '');
+}
+function wdRefreshActive() {
+  WD_ACTIVE_LAYERS.clear();
+  if (!WD_CFG) return;
+  for (const slot of WD_CFG.slots) {
+    const curId = WD_STATE[slot.id];
+    if (!curId || curId === 'none') continue;
+    const it = (slot.items || []).find((x) => x.id === curId);
+    if (it && Array.isArray(it.layers)) for (const ln of it.layers) WD_ACTIVE_LAYERS.add(ln);
+  }
+}
+function isLayerActive(name) {
+  return !WD_ALL_LAYERS.has(name) || WD_ACTIVE_LAYERS.has(name);
+}
+function saveWardrobe() {
+  if (!WD_CFG) return;
+  try { localStorage.setItem(WD_KEY, JSON.stringify({ sel: WD_STATE, sync: wdSync })); } catch (e) { /* ignore storage errors */ }
+}
+function setWardrobe(slotId, itemId, opts) {
+  if (!WD_CFG) return;
+  const o = opts || {};
+  const slot = WD_CFG.slots.find((s) => s.id === slotId);
+  if (!slot) return;
+  const nextId = wdNormalizeItem(slot, itemId);
+  const changed = WD_STATE[slotId] !== nextId;
+  WD_STATE[slotId] = nextId;
+  if (o.applyRec !== false && wdSync && nextId && nextId !== 'none') {
+    const it = (slot.items || []).find((x) => x.id === nextId);
+    if (it && it.recommended && typeof it.recommended === 'object') {
+      for (const [k, v] of Object.entries(it.recommended)) {
+        const s2 = WD_CFG.slots.find((s) => s.id === k);
+        if (s2) WD_STATE[k] = wdNormalizeItem(s2, v);
+      }
+    }
+  }
+  wdRefreshActive();
+  if (o.save !== false) saveWardrobe();
+  if (changed && o.kick !== false && wdKickFn) wdKickFn();
+  for (const fn of wdListeners) fn(WD_STATE);
+}
+if (WD_CFG) {
+  for (const slot of WD_CFG.slots) {
+    for (const it of slot.items || []) {
+      for (const ln of it.layers || []) WD_ALL_LAYERS.add(ln);
+    }
+    WD_STATE[slot.id] = wdNormalizeItem(slot, slot.default);
+  }
+  try {
+    const saved = JSON.parse(localStorage.getItem(WD_KEY) || 'null');
+    if (saved && typeof saved === 'object') {
+      if (typeof saved.sync === 'boolean') wdSync = saved.sync;
+      if (saved.sel && typeof saved.sel === 'object') {
+        for (const slot of WD_CFG.slots) if (slot.id in saved.sel) WD_STATE[slot.id] = wdNormalizeItem(slot, saved.sel[slot.id]);
+      }
+    }
+  } catch (e) { /* ignore storage errors */ }
+  if (URLSET.wardrobe && typeof URLSET.wardrobe === 'object') {
+    for (const slot of WD_CFG.slots) if (slot.id in URLSET.wardrobe) WD_STATE[slot.id] = wdNormalizeItem(slot, URLSET.wardrobe[slot.id]);
+  }
+  // URL 快捷参数（如 ?outfit=O5&socks=S3&shoes=K4）优先于缓存，且仍严格受 allowNone 约束
+  for (const slot of WD_CFG.slots) {
+    if (q.has(slot.id)) WD_STATE[slot.id] = wdNormalizeItem(slot, q.get(slot.id));
+  }
+  wdRefreshActive();
+}
 status(t('status.loading'));
 if (!SECURE_CFG) {
   await Promise.all(LAYERS.map((L) => new Promise((resolve, reject) => {
@@ -232,11 +314,12 @@ const { CLUMPS, CLUMP_BEND, CLUMP_DEF, HAIR_SHELL, HAT_SWAY, bangsGroup, clumpPa
   surfMap, swayInst, swaySpread, tmp, tune,
 });
 // ---- 揺れ物（model.json の physics） は physics.js
-const { PHYS, PHYS_BY_LAYER, PHYS_SLIDERS, physPart, stepPhys } = (await import('./physics.js?v=' + JS_V)).setupPhysics({
-  DEG, HX, SHELL, SKIN, USER, body, bodyT, byName, clamp, forcedSway, hairPose, headPose, lerp, makeFrame: (...a) => makeFrame(...a), model,
+const { PHYS, PHYS_BY_LAYER, PHYS_SLIDERS, kickWardrobePhys, physPart, stepPhys } = (await import('./physics.js?v=' + JS_V)).setupPhysics({
+  DEG, HX, SHELL, SKIN, USER, body, bodyT, byName, clamp, forcedSway, hairPose, headPose, isLayerActive, lerp, makeFrame: (...a) => makeFrame(...a), model,
   pinFrame: (n) => pinFrame(n), pose, q, sstep, surfMap, get exprName() { return ST.exprName; }, get headVX() { return ST.headVX; },
   get idle() { return ST.idle; }, get mouthOpen() { return Math.max(cur.mouthOpen || 0, kmVow.vol || 0); }, get pin() { return pin; },
 });
+wdKickFn = kickWardrobePhys;
 // ---- レイヤーごとの動かし方（目・眉・肌・体の部品、硬い小物の板、髪飾りの目と脚の屈伸の読み込み、classify） は parts.js
 const { cheeks, classify, makeFrame, nose, pin, pinFrame, stepPinEyes } = await (await import('./parts.js?v=' + JS_V)).setupParts({
   CLUMPS, CLUMP_BEND, CLUMP_DEF, DEG, EDGE_BAND, EYE_L, EYE_R, FACE, FIT_Z, HAIR_SHELL, HAT_SWAY, HX, JS_V, LAYERS, NECK_COMPLETE,
@@ -473,7 +556,7 @@ const VIEW = { cx: +(q.get('cx') || MV.cx || 1500), cy: +(q.get('cy') || MV.cy |
 // ---- 配置（位置と大きさ）をマウスで変える は render.js
 const { F, render } = (await import('./render.js?v=' + JS_V)).setupRender({
   $, BODY_BOTTOM, BODY_FEET, BODY_Y, DEG, EYE_L, EYE_R, FACE, HIP_STATIC, MODEL_NAME, MOUTH, NONE, PARAMS, PIV, ST, TAU, TILT_K, U, USER, VIEW, body,
-  bodyT, brows, cheeks, clamp, cur, drawRaw, draws, ex, eyes, gl, keyMouth, keyMouthStep, lerp, makeLayer, maskFbo, maskTex, model, mouth,
+  bodyT, brows, cheeks, clamp, cur, drawRaw, draws, ex, eyes, gl, isLayerActive, keyMouth, keyMouthStep, lerp, makeLayer, maskFbo, maskTex, model, mouth,
   nose, pFace, pWhiteL, pWhiteR, parts, pin, pose, q, setBlend, setMask, stepSway, tmp, tune, uploadPos, view, watermark,
 });
 // ---- 入力: マウス / デモ / Webカメラ / マイク / 自動まばたき は input.js
@@ -484,8 +567,8 @@ const { GAZE_SPRING, KM_SHAPE, KM_SHAPE_INIT, KM_SHAPE_KEY, KM_SHAPE_KEYS, LS, P
 // ---- UI は ui.js
 const { secManual, setExpr, setMode } = (await import('./ui.js?v=' + JS_V)).setupUI({
   $, EX_KEYS, HAT_SWAY, IRIS_DIFF, KM_SHAPE, KM_SHAPE_INIT, KM_SHAPE_KEY, KM_SHAPE_KEYS, LAYERS, LS, MODEL_NAME, P_OF, SECURE_CFG,
-  ST, URLSET, USER, VIEW, act, actStop, blink, body, clamp, cur, diffW, ex, exFrom, eyeTune, i18n, keyMouth, lipNow, lipSet,
-  model, parts, previewMotion, q, restMouth, startCamera, startMic, status, step, stopMic, target, tune, urlNum, get EXPR() { return EXPR; },
+  ST, URLSET, USER, VIEW, WD_CFG, WD_STATE, act, actStop, blink, body, clamp, cur, diffW, ex, exFrom, eyeTune, getWdSync: () => wdSync, i18n, keyMouth, lipNow, lipSet,
+  model, onWardrobeChange: (fn) => wdListeners.push(fn), parts, previewMotion, q, restMouth, setWardrobe, setWdSync: (v) => { wdSync = !!v; saveWardrobe(); }, startCamera, startMic, status, step, stopMic, target, tune, urlNum, get EXPR() { return EXPR; },
   get EYE_TUNE() { return EYE_TUNE; }, get PARAMS() { return PARAMS; }, get PHYS() { return PHYS; },
   get PHYS_BY_LAYER() { return PHYS_BY_LAYER; }, get PHYS_SLIDERS() { return PHYS_SLIDERS; }, get TUNE() { return TUNE; },
   get USER_ITEMS() { return USER_ITEMS; },
@@ -557,7 +640,9 @@ if (q.has('sim')) {
   requestAnimationFrame(() => { for (let i = 1; i <= n; i++) { ST.skipDraw = i < n; step(i * 1000 / 60, 1 / 60); } hold(); });
 } else requestAnimationFrame(frame);
 window.__ready = true;
-window.__state = () => ({ mode: ST.mode, expr: ST.exprName, yaw: cur.yaw, pitch: cur.pitch, user: Object.assign({}, USER) });   // 確認の道具（uicheck.mjs）が読む
+window.__state = () => ({ mode: ST.mode, expr: ST.exprName, yaw: cur.yaw, pitch: cur.pitch, user: Object.assign({}, USER), wardrobe: WD_CFG ? Object.assign({}, WD_STATE) : null });   // 確認の道具（uicheck.mjs）が読む
+window.__wardrobe = () => (WD_CFG ? Object.assign({}, WD_STATE) : null);
+window.__setWardrobe = (slotId, itemId, opts) => setWardrobe(slotId, itemId, opts);
 // 揺れ物の今の状態（確認の道具 livecap.mjs --probe が読む。何回揺れて、何秒で止まるかを、数字で見るため）。J は、固い板（frame）の一次の変換
 window.__phys = () => PHYS.map((s) => ({ id: s.id, phi: s.phi, phi2: s.phi2, by: s.by, J: s.frameObj ? Array.from(s.frameObj.J) : null }));
 

@@ -1,7 +1,7 @@
 // 揺れ物（model.json の physics）。avatar.js から分けた（Unlimited のリファクタリングの段階 1。中身は変えていない）。
 // env: avatar.js の値と関数（DEG・HX・SHELL・SKIN・USER・body・bodyT・byName・clamp・forcedSway・hairPose・headPose・lerp・makeFrame・model・pinFrame・pose・q・sstep・surfMap）、そのときの値（getter）: exprName・headVX・idle・pin
 export function setupPhysics(env) {
-  const { DEG, HX, SHELL, SKIN, USER, body, bodyT, byName, clamp, forcedSway, hairPose, headPose, lerp, makeFrame, model, pinFrame, pose, q, sstep, surfMap } = env;
+  const { DEG, HX, SHELL, SKIN, USER, body, bodyT, byName, clamp, forcedSway, hairPose, headPose, isLayerActive = () => true, lerp, makeFrame, model, pinFrame, pose, q, sstep, surfMap } = env;
   // ---- 揺れ物（model.json の physics）------------------------------------------
   // 髪のほかに揺らしたい物（帽子、髪飾りの鎖、胸のリボンなど）を、キャラごとの設定で指定する。エンジンはキャラを知らない。
   //   id・label   操作パネル（「飾りごとに決める」「揺れ物」）と書き出しで使う名前。label は、使う人が読んで分かる言葉にする
@@ -413,6 +413,10 @@ export function setupPhysics(env) {
     physPulse = env.idle ? Math.sin(time * 0.0023) : 0;
     const steps = Math.max(1, Math.ceil(dt / 0.008)), h = dt / steps;
     for (const s of PHYS) {
+      if (s.layers && s.layers.length && !s.layers.some((ln) => isLayerActive(ln))) {
+        s.phi = s.w = s.phi2 = s.w2 = s.by = s.wy = 0;
+        continue;
+      }
       if (s.ear3d && earTest) {
         const sd = s.side;
         s.by = 0; s.wf = 0;
@@ -429,7 +433,11 @@ export function setupPhysics(env) {
         continue;
       }
       if (forcedPhys !== null || forcedSway !== null) {
-        s.phi = s.phi2 = forcedPhys !== null ? forcedPhys : forcedSway; s.by = forcedPhysBy;
+        const fp = forcedPhys !== null ? forcedPhys : forcedSway;
+        const lim = s.max || 0.35;
+        s.phi = clamp(fp, -lim, lim);
+        s.phi2 = clamp(fp * (s.tip || 1.25), -lim * 1.45, lim * 1.45);
+        s.by = forcedPhysBy;
         if (s.ear3d) { s.fold = 0; s.swivel = 0; }
         if (s.type === 'tail') { s.phi2 = s.phi * 1.25; s.phi3 = s.phi * 1.5; updateTailBones(s); }
         if (s.type === 'skirt') { s.lift = Math.min(0.18, Math.abs(s.phi) * 0.4); s.phase = 0; }
@@ -558,7 +566,8 @@ export function setupPhysics(env) {
         continue;
       }
       const onBody = s.attach === 'body';
-      const a = onBody ? dvB : dv, ay = onBody ? dvyB : dvy;
+      const hm = onBody && typeof s.headMix === 'number' ? s.headMix : 0;
+      const a = onBody ? (dvB + hm * dv) : dv, ay = onBody ? (dvyB + hm * dvy) : dvy;
       // 振り子は、頭（体）の傾きと同じ向きに振ると真下へ垂れる（headPose・bodyT は、roll が正で時計回り）。
       // 前は、振り子も布と同じ −roll で、傾きの 2 倍、横へ倒れていた（鎖・ピアスなど）。布の向きは、目で合わせてあるので変えない
       // 上へ伸びる毛（sprout）も、振り子と同じ向き（傾けた側へ、先が少し倒れる）
@@ -739,5 +748,16 @@ export function setupPhysics(env) {
       if (s.stiff) { s.phi2 = s.phi; s.w2 = s.w; }   // まっすぐのまま振れる（先の遅れを持たない）
     }
   }
-  return { PHYS, PHYS_BY_LAYER, PHYS_SLIDERS, physPart, stepPhys };
+  function kickWardrobePhys() {
+    for (const s of PHYS) {
+      if (s.attach !== 'body' || s.ear3d || s.type === 'tail') continue;
+      if (!s.layers || !s.layers.some((ln) => isLayerActive(ln))) continue;
+      const dir = (Math.round(s.seed * 10) % 2 === 0) ? 1 : -1;
+      const k = clamp((s.gain || 1) * USER.sway * s.ug, 0.2, 1.8);
+      s.w += dir * 0.65 * k;
+      s.w2 += dir * 1.15 * k;
+      s.wy += 0.14 * k;
+    }
+  }
+  return { PHYS, PHYS_BY_LAYER, PHYS_SLIDERS, kickWardrobePhys, physPart, stepPhys };
 }

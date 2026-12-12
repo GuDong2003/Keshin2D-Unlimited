@@ -1,7 +1,7 @@
 // 操作パネル（設定の表示と保存・表情のボタン・OBS 用の URL）。avatar.js から分けた（Unlimited のリファクタリングの段階 1。中身は変えていない）。
 // env: avatar.js の値と関数（$・EX_KEYS・HAT_SWAY・IRIS_DIFF・KM_SHAPE・KM_SHAPE_INIT・KM_SHAPE_KEY・KM_SHAPE_KEYS・LAYERS・LS・MODEL_NAME・P_OF・ST・URLSET・USER・VIEW・act・actStop・blink・body・clamp・cur・diffW・ex・exFrom・eyeTune・keyMouth・lipNow・lipSet・model・parts・previewMotion・q・restMouth・startCamera・startMic・status・step・stopMic・target・tune・urlNum）、そのときの値（getter）: EXPR・EYE_TUNE・PARAMS・PHYS・PHYS_BY_LAYER・PHYS_SLIDERS・TUNE・USER_ITEMS
 export function setupUI(env) {
-  const { $, EX_KEYS, HAT_SWAY, IRIS_DIFF, KM_SHAPE, KM_SHAPE_INIT, KM_SHAPE_KEY, KM_SHAPE_KEYS, LAYERS, LS, MODEL_NAME, P_OF, SECURE_CFG, ST, URLSET, USER, VIEW, act, actStop, blink, body, clamp, cur, diffW, ex, exFrom, eyeTune, i18n, keyMouth, lipNow, lipSet, model, parts, previewMotion, q, restMouth, startCamera, startMic, status, step, stopMic, target, tune, urlNum } = env;
+  const { $, EX_KEYS, HAT_SWAY, IRIS_DIFF, KM_SHAPE, KM_SHAPE_INIT, KM_SHAPE_KEY, KM_SHAPE_KEYS, LAYERS, LS, MODEL_NAME, P_OF, SECURE_CFG, ST, URLSET, USER, VIEW, WD_CFG, WD_STATE, act, actStop, blink, body, clamp, cur, diffW, ex, exFrom, eyeTune, getWdSync, i18n, keyMouth, lipNow, lipSet, model, onWardrobeChange, parts, previewMotion, q, restMouth, setWardrobe, setWdSync, startCamera, startMic, status, step, stopMic, target, tune, urlNum } = env;
   const { t, exprLabel, vowelLabel, getLang, setLang, onLangChange, DIRS_LABELS } = i18n;
   const isShowcase = !!(SECURE_CFG && SECURE_CFG.showcase);
   if (isShowcase) document.body.classList.add('showcase');
@@ -68,7 +68,8 @@ export function setupUI(env) {
   function wireSection(d) {
     const set = (on) => d.classList.toggle('open', on);
     const byUrl = (q.get('open') || '').split(',').includes(d.dataset.sec);   // URL の open=prefs,export でも開ける（確認用）
-    set(!!ST.secOpen[d.dataset.sec] || byUrl);
+    const defOpen = d.dataset.sec === 'prefs' && !(d.dataset.sec in ST.secOpen);
+    set(defOpen || !!ST.secOpen[d.dataset.sec] || byUrl);
     if (byUrl) for (let p = d.parentElement.closest('.sec'); p; p = p.parentElement.closest('.sec')) p.classList.add('open');   // 中の項目を開くときは、外側も開く
     d.querySelector('.sechead').addEventListener('click', () => {
       set(!d.classList.contains('open'));
@@ -125,13 +126,14 @@ export function setupUI(env) {
     mark();
     PREF_RESETS.push(() => setAll(PRESETS[1][1]));
     // このキャラの飾り（model.json の physics。キャラごとに、数も名前も違う）を、1 つずつ決められる。無いキャラには、この欄そのものを出さない
-    if (env.PHYS.length) {
+    const uiPhys = env.PHYS.filter((p) => !p.uiHide);
+    if (uiPhys.length) {
       const tg = document.createElement('button'); tg.id = 'physuser'; tg.className = 'ghost'; tg.style.marginTop = '4px';
       const box = document.createElement('div'); box.id = 'physuserbox'; box.style.display = 'none';
-      const lists = env.PHYS.map((p) => ({ p, it: { key: 'ug', label: p.label || p.id, min: 0, max: 2, def: 1, step: 0.05, fmt: pct } }));
+      const lists = uiPhys.map((p) => ({ p, it: { key: 'ug', label: p.label || p.id, min: 0, max: 2, def: 1, step: 0.05, fmt: pct } }));
       for (const { p, it } of lists) { buildSliders(box, [it], p, saveUser); it.input.addEventListener('change', previewMotion); }
       let open = false;
-      const show = () => { box.style.display = open ? '' : 'none'; tg.textContent = (open ? '▾ ' : '▸ ') + t('feel.physToggle', { n: env.PHYS.length }); };
+      const show = () => { box.style.display = open ? '' : 'none'; tg.textContent = (open ? '▾ ' : '▸ ') + t('feel.physToggle', { n: uiPhys.length }); };
       tg.addEventListener('click', () => { open = !open; show(); });
       root.appendChild(tg); root.appendChild(box); onLang(show);
       PREF_RESETS.push(() => { for (const { p, it } of lists) { p.ug = 1; it.input.value = 1; it.show(); } saveUser(); });
@@ -194,9 +196,10 @@ export function setupUI(env) {
     const physOut = () => { const o = {}; for (const s of env.PHYS) { o[s.id] = {}; for (const sl of env.PHYS_SLIDERS) o[s.id][sl.key] = Math.round(s[sl.key] * 100) / 100; } return o; };
     const savePhys = () => { try { localStorage.setItem(PHYS_KEY, JSON.stringify(physOut())); } catch (e) { /* 同上 */ } };
     model.physicsOut = physOut;
-    const root = uiSection('physics', 'sec.physics', { n: env.PHYS.length });   // 1 つずつの名前（model.json の physics の label）は、下の各行に出す
+    const root = uiSection('physics', 'sec.physics', { n: env.PHYS.filter((p) => !p.uiHide).length });   // 1 つずつの名前（model.json の physics の label）は、下の各行に出す
     const lists = [];
     for (const s of env.PHYS) {
+      if (s.uiHide) continue;
       const ttl = document.createElement('div'); ttl.textContent = s.label || s.id; ttl.style.cssText = 'margin-top:6px;color:#cfd3e0';
       root.appendChild(ttl);
       const list = env.PHYS_SLIDERS.map((sl) => Object.assign({}, sl));
@@ -409,7 +412,119 @@ export function setupUI(env) {
       show();
     });
     tg.addEventListener('click', () => { open = !open; try { localStorage.setItem(OPEN_KEY, open ? '1' : '0'); } catch (e) { /* 同上 */ } show(); });
-    if (!rest.length) tg.parentElement.style.display = 'none';
+    if (!rest.length) tg.style.display = 'none';
+  }
+  // ---- 顶部功能分栏 Tabs（互动 / 穿搭 / 设置）
+  {
+    const TAB_KEY = 'keshin2d.ui.tab.v1';
+    const tabBtns = Array.from(document.querySelectorAll('#uitabs button[data-tab]'));
+    const tabPanes = Array.from(document.querySelectorAll('.tabpane[data-pane]'));
+    const wdTabBtn = $('#tab-wardrobe');
+    if (wdTabBtn) wdTabBtn.hidden = !WD_CFG;
+    const validTab = (id) => {
+      if (id === 'wardrobe' && !WD_CFG) return 'play';
+      return tabPanes.some((p) => p.dataset.pane === id) ? id : 'play';
+    };
+    const setTab = (id, save = true) => {
+      const next = validTab(id);
+      for (const b of tabBtns) {
+        const on = b.dataset.tab === next;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+      }
+      for (const p of tabPanes) p.classList.toggle('on', p.dataset.pane === next);
+      if (save) try { localStorage.setItem(TAB_KEY, next); } catch (e) { /* ignore */ }
+    };
+    for (const b of tabBtns) b.addEventListener('click', () => setTab(b.dataset.tab, true));
+    let initTab = 'play';
+    try { const sv = localStorage.getItem(TAB_KEY); if (sv) initTab = sv; } catch (e) { /* ignore */ }
+    const openQs = (q.get('open') || '').split(',').filter(Boolean);
+    if (openQs.length) initTab = 'settings';
+    if (q.get('tab')) initTab = q.get('tab');
+    setTab(initTab, false);
+    window.__setTab = (id) => setTab(id, false);
+  }
+  // ---- 换装与鞋袜（仅当 model.wardrobe 存在时渲染，卡片式清晰分区）
+  if (WD_CFG && $('#wardrobe-wrap') && $('#wardrobe')) {
+    const wrap = $('#wardrobe-wrap'), root = $('#wardrobe');
+    wrap.hidden = false;
+    const wdBtns = [];
+    const wdHeaders = [];
+    const hasRec = WD_CFG.slots.some((s) => (s.items || []).some((it) => it.recommended && Object.keys(it.recommended).length));
+
+    // 顶部摘要 + 联动推荐卡片
+    const sumCard = document.createElement('div'); sumCard.className = 'card';
+    const sumBox = document.createElement('div'); sumBox.className = 'wd-summary';
+    sumCard.appendChild(sumBox);
+    let syncSpan = null;
+    if (hasRec) {
+      const syRow = document.createElement('div'); syRow.className = 'row wd-sync';
+      const syLbl = document.createElement('label'); syLbl.className = 'chk';
+      const syChk = document.createElement('input'); syChk.type = 'checkbox'; syChk.id = 'wdsync'; syChk.checked = getWdSync ? getWdSync() : true;
+      syChk.addEventListener('change', () => { if (setWdSync) setWdSync(syChk.checked); });
+      syncSpan = document.createElement('span');
+      syLbl.appendChild(syChk); syLbl.appendChild(syncSpan); syRow.appendChild(syLbl);
+      sumCard.appendChild(syRow);
+    }
+    root.appendChild(sumCard);
+
+    for (const slot of WD_CFG.slots) {
+      const card = document.createElement('div'); card.className = 'card wd-card';
+      const hd = document.createElement('div'); hd.className = 'card-hd';
+      const ttl = document.createElement('span'); ttl.className = 'card-title';
+      const badge = document.createElement('span'); badge.className = 'card-badge';
+      hd.appendChild(ttl); hd.appendChild(badge);
+      card.appendChild(hd);
+      wdHeaders.push({ ttl, badge, slot });
+      const grid = document.createElement('div'); grid.className = 'wd-grid'; grid.dataset.slot = slot.id;
+      const addBtn = (itemId, zh, ja, isNone) => {
+        const b = document.createElement('button');
+        b.dataset.slot = slot.id; b.dataset.item = itemId;
+        if (isNone) b.className = 'wd-none';
+        b.addEventListener('click', () => setWardrobe(slot.id, itemId, { applyRec: true }));
+        grid.appendChild(b);
+        wdBtns.push({ b, slotId: slot.id, itemId, zh, ja });
+      };
+      for (const it of slot.items || []) addBtn(it.id, it.label || it.id, it.labelJa || it.label || it.id, false);
+      if (slot.allowNone) addBtn('none', slot.noneLabel || t('wardrobe.none'), slot.noneLabelJa || slot.noneLabel || 'なし', true);
+      card.appendChild(grid);
+      root.appendChild(card);
+    }
+    const updateSummary = () => {
+      const ja = getLang() === 'ja';
+      const partsTxt = [];
+      for (const slot of WD_CFG.slots) {
+        const curId = WD_STATE[slot.id];
+        if (!curId || curId === 'none') {
+          partsTxt.push(ja ? (slot.noneLabelJa || 'なし') : (slot.noneLabel || t('wardrobe.none')));
+        } else {
+          const it = (slot.items || []).find((x) => x.id === curId);
+          if (it) partsTxt.push(ja ? (it.labelJa || it.label || it.id) : (it.label || it.id));
+        }
+      }
+      sumBox.textContent = t('wardrobe.cur');
+      const bEl = document.createElement('b');
+      bEl.textContent = partsTxt.join(' · ');
+      sumBox.appendChild(bEl);
+    };
+    const syncUi = () => {
+      for (const it of wdBtns) it.b.classList.toggle('on', WD_STATE[it.slotId] === it.itemId);
+      updateSummary();
+    };
+    const syncLang = () => {
+      const ja = getLang() === 'ja';
+      for (const { ttl, badge, slot } of wdHeaders) {
+        ttl.textContent = ja ? (slot.labelJa || slot.label || slot.id) : (slot.label || slot.id);
+        const n = (slot.items || []).length;
+        badge.textContent = t(slot.allowNone ? 'wardrobe.opt' : 'wardrobe.req', { n });
+      }
+      for (const it of wdBtns) it.b.textContent = ja ? it.ja : it.zh;
+      if (syncSpan) syncSpan.textContent = ja ? (WD_CFG.syncLabelJa || t('wardrobe.sync')) : (WD_CFG.syncLabel || t('wardrobe.sync'));
+      updateSummary();
+    };
+    if (onWardrobeChange) onWardrobeChange(syncUi);
+    onLang(syncLang);
+    syncUi();
   }
   {
     const br = $('.brand'), nm = $('#modelname');
@@ -521,6 +636,11 @@ export function setupUI(env) {
     for (const s of env.PHYS) for (const sl of env.PHYS_SLIDERS) if (Math.abs(s[sl.key] - s.def[sl.key]) > 1e-6) { set.phys = set.phys || {}; (set.phys[s.id] = set.phys[s.id] || {})[sl.key] = r3(s[sl.key]); }
     for (const ph of env.PHYS) if (Math.abs(ph.ug - 1) > 1e-6) put('uphys', ph.id, ph.ug);
     if (ST.vowelsOut) { const vo = ST.vowelsOut(); if (Object.keys(vo).length) set.vowels = vo; }
+    if (WD_CFG) {
+      const wd = {};
+      for (const slot of WD_CFG.slots) if (WD_STATE[slot.id] !== slot.default) wd[slot.id] = WD_STATE[slot.id];
+      if (Object.keys(wd).length) set.wardrobe = wd;
+    }
     const p = new URLSearchParams();
     p.set('model', MODEL_NAME); p.set('ui', '0'); p.set('bg', 'transparent');
     if (!ST.showHair) p.set('hair', '0');

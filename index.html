@@ -23,12 +23,12 @@
 
   /* ---- 左侧操作面板 ---- */
   #ui { position: absolute; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left));
-        width: min(312px, calc(100vw - 24px)); max-height: calc(100% - 24px - env(safe-area-inset-top)); overflow: auto; scrollbar-width: thin;
-        background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 14px 15px 15px; box-sizing: border-box;
-        box-shadow: 0 12px 36px rgba(0, 0, 0, .32); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); z-index: 15; }
+        width: min(322px, calc(100vw - 24px)); max-height: calc(100% - 24px - env(safe-area-inset-top)); overflow: auto; scrollbar-width: thin;
+        background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 13px 13px 14px; box-sizing: border-box;
+        box-shadow: 0 12px 36px rgba(0, 0, 0, .34); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); z-index: 15; }
   #ui::-webkit-scrollbar { width: 5px; }
   #ui::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .16); border-radius: 4px; }
-  .uihead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; gap: 6px; }
+  .uihead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; gap: 6px; }
   .brand { font-weight: 700; font-size: 14px; letter-spacing: .02em; display: inline-flex; align-items: baseline; }
   .brand small { font-weight: 500; color: var(--accent2); margin-left: 7px; font-size: 11px; }
   .headacts { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }
@@ -39,6 +39,24 @@
   #ui h3 { font-size: 12px; margin: 14px 0 6px; color: #d5daea; font-weight: 600; padding-top: 10px; border-top: 1px solid var(--line); }
   #ui .blk:first-child h3 { margin-top: 0; padding-top: 0; border-top: 0; }
   .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+
+  /* 顶部功能分栏 Tabs */
+  .tabbar { display: flex; gap: 4px; padding: 3px; background: rgba(0, 0, 0, .26); border: 1px solid var(--line); border-radius: 11px; margin-bottom: 10px; }
+  .tabbar button { flex: 1; border: 0; border-radius: 8px; padding: 6px 8px; font-size: 12.5px; font-weight: 500; color: var(--dim); background: transparent;
+                   display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+  .tabbar button:hover { color: var(--text); background: rgba(255, 255, 255, .06); }
+  .tabbar button.on { background: var(--accent); color: #fff; font-weight: 600; box-shadow: 0 2px 10px rgba(108, 141, 255, .32); }
+  .tabbar button[hidden] { display: none; }
+  .tabpane { display: none; }
+  .tabpane.on { display: block; }
+
+  /* 功能分区卡片 */
+  .card { background: rgba(255, 255, 255, .035); border: 1px solid rgba(255, 255, 255, .09); border-radius: 12px; padding: 10px 11px 11px; }
+  .card + .card, .card + .sec, .sec + .card { margin-top: 9px; }
+  .card-hd { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 8px; }
+  .card-title { font-size: 12px; font-weight: 600; color: #e2e7f5; letter-spacing: .04em; display: inline-flex; align-items: center; gap: 6px; }
+  .card-title::before { content: ""; width: 3px; height: 11px; border-radius: 2px; background: var(--accent); opacity: .88; flex-shrink: 0; }
+  .card-badge { font-size: 10.5px; color: var(--dim); background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .08); border-radius: 99px; padding: 1px 7px; }
   button, select { font: inherit; color: inherit; background: var(--btn); border: 1px solid var(--line2); border-radius: 9px; padding: 5px 11px; cursor: pointer;
                    transition: background .14s, border-color .14s, transform .08s; }
   button:hover { background: var(--btnh); }
@@ -69,9 +87,23 @@
   input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; }
 
   /* 表情区 */
-  #exprs .more { display: none; margin-top: 6px; }
+  #exprs .favs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+  #exprs .favs button { display: flex; align-items: center; justify-content: space-between; padding: 5px 9px; font-size: 12px; }
+  #exprs .more { display: none; margin-top: 6px; padding-top: 7px; border-top: 1px dashed var(--line); gap: 5px; }
   #exprs.open .more { display: flex; }
-  #exprs button { padding: 4px 10px; font-size: 12.5px; }
+  #exprs .more button { padding: 4px 9px; font-size: 12px; }
+
+  /* 换装与鞋袜区（仅当模型提供 model.wardrobe 时显示） */
+  #wardrobe-wrap[hidden] { display: none; }
+  .wd-summary { font-size: 11.5px; color: #cfd6ea; line-height: 1.5; background: rgba(108, 141, 255, .10); border: 1px solid rgba(108, 141, 255, .24);
+                border-radius: 9px; padding: 6px 9px; margin-bottom: 8px; }
+  .wd-summary b { color: #fff; font-weight: 600; }
+  .wd-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+  .wd-grid button { padding: 5px 7px; font-size: 12px; border-radius: 8px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wd-grid button.wd-none { border-style: dashed; color: var(--dim); background: rgba(255, 255, 255, .025); }
+  .wd-grid button.wd-none:hover { color: var(--text); background: var(--btn); }
+  .wd-grid button.wd-none.on { border-style: solid; background: #4c5878; border-color: #7c8cb8; color: #fff; }
+  .wd-sync { font-size: 12px; color: var(--dim); }
 
   /* 背景圆点 */
   .sw { width: 26px; height: 26px; padding: 0; border-radius: 50%; border: 2px solid var(--line2); position: relative; }
@@ -147,62 +179,89 @@
     </span>
   </div>
 
-  <h2 data-i18n="sec.control">控制方式</h2>
-  <div class="seg" id="modes">
-    <button data-mode="mouse" data-i18n="mode.mouse" data-i18n-title="mode.mouse.title" title="视线与头部跟随鼠标移动">鼠标</button>
-    <button data-mode="camera" data-i18n="mode.camera" data-i18n-title="mode.camera.title" title="使用摄像头实时捕捉面部表情与动作">摄像头</button>
-    <button data-mode="demo" data-i18n="mode.demo" data-i18n-title="mode.demo.title" title="循环播放角色自动待机表演">自动演示</button>
+  <div class="tabbar" id="uitabs" role="tablist">
+    <button type="button" role="tab" data-tab="play" class="on" data-i18n="tab.play">互动</button>
+    <button type="button" role="tab" data-tab="wardrobe" id="tab-wardrobe" hidden data-i18n="tab.wardrobe">穿搭</button>
+    <button type="button" role="tab" data-tab="settings" data-i18n="tab.settings">设置</button>
   </div>
-  <div id="camopts">
-    <div class="row" id="trks" data-i18n-title="cam.track.title" title="选择摄像头追踪部位"><span data-i18n="cam.track">追踪项：</span>
-      <label class="chk"><span data-i18n="cam.face">面部</span><input type="checkbox" data-trk="face" style="accent-color:#3f7fd9"></label>
-      <label class="chk"><span data-i18n="cam.body">身体</span><input type="checkbox" data-trk="body" style="accent-color:#22a35a"></label>
-      <label class="chk"><span data-i18n="cam.hand">手部</span><input type="checkbox" data-trk="hand" style="accent-color:#d94040"></label>
+
+  <!-- 分页 1：互动（控制方式 + 表情 + 语音口型） -->
+  <div class="tabpane on" data-pane="play">
+    <div class="card">
+      <div class="card-hd"><span class="card-title" data-i18n="sec.control">控制方式</span></div>
+      <div class="seg" id="modes">
+        <button data-mode="mouse" data-i18n="mode.mouse" data-i18n-title="mode.mouse.title" title="视线与头部跟随鼠标移动">鼠标</button>
+        <button data-mode="camera" data-i18n="mode.camera" data-i18n-title="mode.camera.title" title="使用摄像头实时捕捉面部表情与动作">摄像头</button>
+        <button data-mode="demo" data-i18n="mode.demo" data-i18n-title="mode.demo.title" title="循环播放角色自动待机表演">自动演示</button>
+      </div>
+      <div id="camopts">
+        <div class="row" id="trks" data-i18n-title="cam.track.title" title="选择摄像头追踪部位"><span data-i18n="cam.track">追踪项：</span>
+          <label class="chk"><span data-i18n="cam.face">面部</span><input type="checkbox" data-trk="face" style="accent-color:#3f7fd9"></label>
+          <label class="chk"><span data-i18n="cam.body">身体</span><input type="checkbox" data-trk="body" style="accent-color:#22a35a"></label>
+          <label class="chk"><span data-i18n="cam.hand">手部</span><input type="checkbox" data-trk="hand" style="accent-color:#d94040"></label>
+        </div>
+        <div class="row" style="margin-top:4px"><label class="chk" data-i18n-title="cam.mirror.title" title="开启后你向右转时，画面里的角色也同步向右转"><input type="checkbox" id="mirror" checked> <span data-i18n="cam.mirror">镜像显示</span></label></div>
+        <div class="row" style="margin-top:4px"><label class="chk" data-i18n-title="cam.preview.title" title="仅绘制关键点与连线"><input type="checkbox" id="campvon" checked> <span data-i18n="cam.preview">在右下角显示追踪预览</span></label></div>
+      </div>
+      <div id="status"></div>
     </div>
-    <div class="row" style="margin-top:4px"><label class="chk" data-i18n-title="cam.mirror.title" title="开启后你向右转时，画面里的角色也同步向右转"><input type="checkbox" id="mirror" checked> <span data-i18n="cam.mirror">镜像显示</span></label></div>
-    <div class="row" style="margin-top:4px"><label class="chk" data-i18n-title="cam.preview.title" title="仅绘制关键点与连线"><input type="checkbox" id="campvon" checked> <span data-i18n="cam.preview">在右下角显示追踪预览</span></label></div>
+
+    <div class="card">
+      <div class="card-hd"><span class="card-title" data-i18n="sec.expr">表情</span><button id="exprtoggle" class="ghost" style="font-size:11.5px;padding:1px 6px">▸ 更多表情</button></div>
+      <div id="exprs"><div class="favs"></div><div class="row more"></div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-hd"><span class="card-title" data-i18n="sec.voice">语音与口型</span></div>
+      <div class="row" id="microw">
+        <label class="chk"><input type="checkbox" id="mic"> <span data-i18n="mic.enable">麦克风口型同步</span></label>
+        <div id="micmeter" data-i18n-title="mic.meter.title" title="当前麦克风音量"><i></i></div><span id="micvowel"></span>
+      </div>
+      <div class="row" id="demos" style="margin-top:6px"></div>
+    </div>
   </div>
-  <div id="status"></div>
 
-  <h2 data-i18n="sec.voice">语音与口型</h2>
-  <div class="row" id="microw">
-    <label class="chk"><input type="checkbox" id="mic"> <span data-i18n="mic.enable">麦克风口型同步</span></label>
-    <div id="micmeter" data-i18n-title="mic.meter.title" title="当前麦克风音量"><i></i></div><span id="micvowel"></span>
+  <!-- 分页 2：穿搭（仅当模型提供 model.wardrobe 时显示） -->
+  <div class="tabpane" data-pane="wardrobe" id="wardrobe-wrap" hidden>
+    <div id="wardrobe"></div>
   </div>
-  <div class="row" id="demos" style="margin-top:6px"></div>
 
-  <h2 data-i18n="sec.expr">表情</h2>
-  <div id="exprs"><div class="row favs"></div><div class="row more"></div></div>
-  <div class="hint"><button id="exprtoggle" class="ghost">▸ 更多表情</button></div>
+  <!-- 分页 3：设置（背景画面 + 偏好设置 + 创作者设置） -->
+  <div class="tabpane" data-pane="settings">
+    <div class="card">
+      <div class="card-hd">
+        <span class="card-title" data-i18n="sec.bg">背景与画面</span>
+        <button id="viewreset" class="ghost" style="font-size:11.5px;padding:1px 6px" data-i18n="view.reset">重置画面</button>
+      </div>
+      <div class="row" id="bgs">
+        <button class="sw" data-bg="room" data-i18n-title="bg.room.title" title="明亮背景"></button>
+        <button class="sw" data-bg="dark" data-i18n-title="bg.dark.title" title="深色背景"></button>
+        <button class="sw" data-bg="white" data-i18n-title="bg.white.title" title="纯白背景"></button>
+        <button class="sw" data-bg="green" data-i18n-title="bg.green.title" title="绿幕（色度抠像）"></button>
+        <button class="sw" data-bg="transparent" data-i18n-title="bg.transparent.title" title="透明背景（适合 OBS 浏览器源）"></button>
+      </div>
+      <div class="hint"><span data-i18n="view.hint">拖动画面可移动位置，滚轮可缩放。</span></div>
+    </div>
 
-  <h2 data-i18n="sec.bg">背景与画面</h2>
-  <div class="row" id="bgs">
-    <button class="sw" data-bg="room" data-i18n-title="bg.room.title" title="明亮背景"></button>
-    <button class="sw" data-bg="dark" data-i18n-title="bg.dark.title" title="深色背景"></button>
-    <button class="sw" data-bg="white" data-i18n-title="bg.white.title" title="纯白背景"></button>
-    <button class="sw" data-bg="green" data-i18n-title="bg.green.title" title="绿幕（色度抠像）"></button>
-    <button class="sw" data-bg="transparent" data-i18n-title="bg.transparent.title" title="透明背景（适合 OBS 浏览器源）"></button>
+    <div class="sec main" data-sec="prefs"><button class="sechead"><span data-i18n="sec.prefs">偏好设置</span><small data-i18n="sec.prefs.sub">动效强度・转头幅度・口型</small></button><div class="secbody" id="prefs">
+      <div class="blk" id="p_feel"></div>
+      <div class="blk" id="p_limits"></div>
+      <div class="blk" id="p_lip"></div>
+      <div class="blk" id="vowels"></div>
+      <div class="blk" id="p_reset"></div>
+    </div></div>
+
+    <div class="sec author-only" data-sec="author"><button class="sechead"><span data-i18n="sec.author">创作者设置</span><small data-i18n="sec.author.sub">精细参数与配置导出</small></button><div class="secbody" id="author">
+      <div class="hint" style="margin-top:0" data-i18n="author.hint">用于调整角色初始默认参数；日常使用无需展开。</div>
+      <div class="row" style="margin-top:8px"><label class="chk"><input type="checkbox" id="hair"> <span data-i18n="author.hair">显示头发（取消勾选可用于检查脸型）</span></label></div>
+      <div class="sec" data-sec="manual"><button class="sechead" data-i18n="sec.manual">手动控制（表情・朝向・口型）</button><div class="secbody" id="sliders"></div></div>
+      <div class="sec" data-sec="tune"><button class="sechead" data-i18n="sec.tune">面部立体与发丝摇晃（高级）</button><div class="secbody" id="tune"></div></div>
+      <div id="sections"></div>
+    </div></div>
+
+    <div class="foot obs-only"><button id="obsurl" class="wide" data-i18n="obs.copy" data-i18n-title="obs.copy.title" title="生成包含当前画面位置、背景、控制方式与偏好设置的专属链接">复制 OBS 专用链接</button></div>
+    <div id="obsmsg" class="hint obs-only"></div>
   </div>
-  <div class="hint"><span data-i18n="view.hint">拖动画面可移动位置，滚轮可缩放。</span><button id="viewreset" class="ghost" data-i18n="view.reset">重置画面</button></div>
-
-  <div class="sec main" data-sec="prefs"><button class="sechead"><span data-i18n="sec.prefs">偏好设置</span><small data-i18n="sec.prefs.sub">动效强度・转头幅度・口型</small></button><div class="secbody" id="prefs">
-    <div class="blk" id="p_feel"></div>
-    <div class="blk" id="p_limits"></div>
-    <div class="blk" id="p_lip"></div>
-    <div class="blk" id="vowels"></div>
-    <div class="blk" id="p_reset"></div>
-  </div></div>
-
-  <div class="sec author-only" data-sec="author"><button class="sechead"><span data-i18n="sec.author">创作者设置</span><small data-i18n="sec.author.sub">精细参数与配置导出</small></button><div class="secbody" id="author">
-    <div class="hint" style="margin-top:0" data-i18n="author.hint">用于调整角色初始默认参数；日常使用无需展开。</div>
-    <div class="row" style="margin-top:8px"><label class="chk"><input type="checkbox" id="hair"> <span data-i18n="author.hair">显示头发（取消勾选可用于检查脸型）</span></label></div>
-    <div class="sec" data-sec="manual"><button class="sechead" data-i18n="sec.manual">手动控制（表情・朝向・口型）</button><div class="secbody" id="sliders"></div></div>
-    <div class="sec" data-sec="tune"><button class="sechead" data-i18n="sec.tune">面部立体与发丝摇晃（高级）</button><div class="secbody" id="tune"></div></div>
-    <div id="sections"></div>
-  </div></div>
-
-  <div class="foot obs-only"><button id="obsurl" class="wide" data-i18n="obs.copy" data-i18n-title="obs.copy.title" title="生成包含当前画面位置、背景、控制方式与偏好设置的专属链接">复制 OBS 专用链接</button></div>
-  <div id="obsmsg" class="hint obs-only"></div>
 </div>
 <button id="showui" data-i18n-title="ui.show.title" title="展开控制面板（按 H 键可切换）">☰</button>
 <script type="module">import('./js/avatar.js?v=' + (window.__K2D_V || Date.now()));</script>
