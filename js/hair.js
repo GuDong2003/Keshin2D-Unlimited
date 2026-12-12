@@ -69,19 +69,25 @@ export function setupHair(env) {
         tab[i * 3] = X; tab[i * 3 + 1] = Y; tab[i * 3 + 2] = a;
       }
     };
+    const bend = (x, y, out) => {
+      if (stamp !== ST.frameT) update();
+      const a = (x - rx) * ux + (y - ry) * uy, n = (x - rx) * wx + (y - ry) * wy;
+      let sx = x, sy = y;
+      if (a > 0) {
+        const fi = Math.min(a / step, CL_N - 1e-3), i = Math.floor(fi), fr = fi - i, j = i * 3;
+        const th = tab[j + 2] + (tab[j + 5] - tab[j + 2]) * fr, c = Math.cos(th), sn = Math.sin(th);
+        const ex = a - Math.min(a, span);                                    // 表の先は、先の向きのまま、まっすぐ
+        const X = tab[j] + (tab[j + 3] - tab[j]) * fr + ex * c - n * sn, Y = tab[j + 1] + (tab[j + 4] - tab[j + 1]) * fr + ex * sn + n * c;
+        sx = rx + ux * X + wx * Y; sy = ry + uy * X + wy * Y;
+      }
+      out[0] = sx; out[1] = sy;
+    };
+    const bTmp = [0, 0];
     const part = {
       cell: 24,
       deform: (x, y, out) => {
-        if (stamp !== ST.frameT) update();
-        const a = (x - rx) * ux + (y - ry) * uy, n = (x - rx) * wx + (y - ry) * wy;
-        let sx = x, sy = y;
-        if (a > 0) {
-          const fi = Math.min(a / step, CL_N - 1e-3), i = Math.floor(fi), fr = fi - i, j = i * 3;
-          const th = tab[j + 2] + (tab[j + 5] - tab[j + 2]) * fr, c = Math.cos(th), sn = Math.sin(th);
-          const ex = a - Math.min(a, span);                                    // 表の先は、先の向きのまま、まっすぐ
-          const X = tab[j] + (tab[j + 3] - tab[j]) * fr + ex * c - n * sn, Y = tab[j + 1] + (tab[j + 4] - tab[j + 1]) * fr + ex * sn + n * c;
-          sx = rx + ux * X + wx * Y; sy = ry + uy * X + wy * Y;
-        }
+        bend(x, y, bTmp);
+        const sx = bTmp[0], sy = bTmp[1];
         surfMap(S, sx, sy, out);
         if (wrap > 0) {
           const z = wz * tune.depth;
@@ -92,14 +98,16 @@ export function setupHair(env) {
       },
     };
     CLUMP_DEF[L.name] = part.deform;   // 硬い小物（ヘアピンなど）が、留めている房と同じ動きを、付いている点で使う（makeFrame）
+    CLUMP_BEND[L.name] = bend;         // 前髪影などが、対応する房と同じしなりを顔肌面へ投影するために使う
     return part;
   }
   const CLUMP_DEF = {};
+  const CLUMP_BEND = {};
   const HAIR_SHELL = {
     '後頭部': SHELL.cap, '後ろ髪2': SHELL.back2, '後ろ髪1R': SHELL.back1, '後ろ髪1L': SHELL.back1,
     '横髪R': SHELL.side, '横髪L': SHELL.side, '下髪': SHELL.bun, 'お団子': SHELL.bun, 'アホ毛': SHELL.bun,
   };
   const HAT_SWAY = q.has('hatSway') ? +q.get('hatSway') : (model.hat && typeof model.hat.sway === 'number' ? model.hat.sway : 0.25);   // 帽子のふちの揺れ（前髪の揺れに対する倍率）
   const bangsGroup = (name) => (/前髪[67]|エアインテーク/.test(name) ? 'side' : 'bangs');
-  return { CLUMPS, CLUMP_DEF, HAIR_SHELL, HAT_SWAY, bangsGroup, clumpPart, clumpPose };
+  return { CLUMPS, CLUMP_BEND, CLUMP_DEF, HAIR_SHELL, HAT_SWAY, bangsGroup, clumpPart, clumpPose };
 }

@@ -119,10 +119,13 @@ def tile_scramble(im, grid=8, pad=2, rng=None):
     return Image.fromarray(packed, "RGBA"), meta
 
 
-def encode_image(im, fmt="webp", quality=94):
+def encode_image(im, fmt="webp", quality=94, lossless=False):
     buf = io.BytesIO()
     if fmt == "webp":
-        im.save(buf, format="WEBP", quality=quality, method=5, exact=True)
+        if lossless:
+            im.save(buf, format="WEBP", lossless=True, quality=100, method=5, exact=True)
+        else:
+            im.save(buf, format="WEBP", quality=quality, method=5, exact=True)
         return 1, buf.getvalue()
     im.save(buf, format="PNG", optimize=True)
     return 2, buf.getvalue()
@@ -145,31 +148,34 @@ def pack_model(model_name, out_dir, scale=0.65, tile=8, min_scramble=256,
     raw_bytes_in = 0
     packed_img_bytes = 0
 
+    crisp_detail_paths = ("頭/顔/口", "頭/顔/鼻", "頭/顔/眉毛")
     for L in model.get("layers", []):
         src = L["src"]
         fp = os.path.join(parts_dir, src)
         raw_bytes_in += os.path.getsize(fp)
         im = Image.open(fp).convert("RGBA")
-        # Downscale cleanly while keeping model-space coordinates L.x/y/w/h intact!
-        if 0.1 < scale < 0.999:
+        path = L.get("path", "")
+        is_crisp_detail = path.startswith(crisp_detail_paths) or (max(im.width, im.height) < 256 and path.startswith("頭/顔"))
+        # Preserve 1.0x crisp resolution + lossless encoding on small facial lineart (mouths/nose/brows)
+        # while downscaling large body/hair layers cleanly (model-space L.x/y/w/h remain intact!).
+        if 0.1 < scale < 0.999 and not is_crisp_detail:
             nw = max(4, int(round(im.width * scale)))
             nh = max(4, int(round(im.height * scale)))
             im = im.resize((nw, nh), Image.Resampling.LANCZOS)
 
         # Optional ultra-subtle baked watermark on large non-face layers (body/clothes/hair/tail)
-        path = L.get("path", "")
         if embed_wm and im.width >= 420 and im.height >= 420 and not path.startswith(embed_skip_paths):
             im = embed_subtle_watermark(im, embed_wm)
 
         # Tile-scramble large body/head/hair/clothes/ear layers; keep tiny eyes/mouths unscrambled
-        if tile >= 2 and im.width >= min_scramble and im.height >= min_scramble:
+        if tile >= 2 and im.width >= min_scramble and im.height >= min_scramble and not is_crisp_detail:
             im, sc_meta = tile_scramble(im, grid=tile, pad=2, rng=rng)
             L["_sc"] = sc_meta
             scrambled_count += 1
         else:
             L.pop("_sc", None)
 
-        mime_code, blob = encode_image(im, fmt=fmt, quality=webp_quality)
+        mime_code, blob = encode_image(im, fmt=fmt, quality=webp_quality, lossless=is_crisp_detail)
         packed_img_bytes += len(blob)
         assets.append((src, mime_code, blob))
 

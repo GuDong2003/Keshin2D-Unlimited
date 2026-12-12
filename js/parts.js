@@ -1,7 +1,7 @@
 // レイヤーごとの動かし方（目・眉・肌・体の部品、硬い小物の板、髪飾りの目と脚の屈伸の読み込み、classify）。avatar.js から分けた（Unlimited のリファクタリングの段階 1。中身は変えていない）。
 // env: avatar.js の値と関数（CLUMPS・CLUMP_DEF・DEG・EDGE_BAND・EYE_L・EYE_R・FACE・FIT_Z・HAIR_SHELL・HAT_SWAY・HX・JS_V・LAYERS・NECK_COMPLETE・NONE・PHYS_BY_LAYER・PIV・R0・SHELL・SKIN・ST・SWAY・TAU・TILT_Y0・USER・bangsGroup・body・bodyT・brows・byName・clamp・clumpPart・clumpPose・cur・diffW・eyeTune・eyes・hairPart・hairPose・headPose・lerp・makeGroup・model・one・physPart・pitchY・pose・q・sstep・surfMap・swayByLayer・tmp）、そのときの値（getter）: F・mouse
 export async function setupParts(env) {
-  const { CLUMPS, CLUMP_DEF, DEG, EDGE_BAND, EYE_L, EYE_R, FACE, FIT_Z, HAIR_SHELL, HAT_SWAY, HX, JS_V, LAYERS, NECK_COMPLETE, NONE, PHYS_BY_LAYER, PIV, R0, SHELL, SKIN, ST, SWAY, TAU, TILT_Y0, USER, bangsGroup, body, bodyT, brows, byName, clamp, clumpPart, clumpPose, cur, diffW, eyeTune, eyes, hairPart, hairPose, headPose, lerp, makeGroup, model, one, physPart, pitchY, pose, q, sstep, surfMap, swayByLayer, tmp } = env;
+  const { CLUMPS, CLUMP_BEND, CLUMP_DEF, DEG, EDGE_BAND, EYE_L, EYE_R, FACE, FIT_Z, HAIR_SHELL, HAT_SWAY, HX, JS_V, LAYERS, NECK_COMPLETE, NONE, PHYS_BY_LAYER, PIV, R0, SHELL, SKIN, ST, SWAY, TAU, TILT_Y0, USER, bangsGroup, body, bodyT, brows, byName, clamp, clumpPart, clumpPose, cur, diffW, eyeTune, eyes, hairPart, hairPose, headPose, lerp, makeGroup, model, one, physPart, pitchY, pose, q, sstep, surfMap, swayByLayer, tmp } = env;
   function eyePart(L, key) {
     const e = eyes[key], sel = key === 'R' ? EYE_R : EYE_L, n = L.name;
     const isIris = /瞳ベース|瞳孔|^ハイライト|ハート|しいたけ|ぐるぐる|闇/.test(n);
@@ -272,10 +272,24 @@ export async function setupParts(env) {
     if (path.startsWith('カーディガン') || path.startsWith('上半身')) return bodyPart(L);
     if (path === '頭/耳') return { cell: 24, deform: earDeform };
     if (path === '頭/顔/輪郭/前髪影') {
-      // 前髪の影は、落ちている先は肌だが、動きは前髪についていく
-      const src = byName[n.replace('影', '')] || L, root = src.y, len = src.h;
+      // 前髪の影は、落ちている先は肌だが、動きは前髪についていく（hairClumps 対応: model.shadowFollow で房と同じしなりを顔肌面へ投影）
+      const sf = model.shadowFollow && model.shadowFollow[n];
+      const sfClump = typeof sf === 'string' ? sf : (sf && typeof sf === 'object' ? sf.clump : null);
+      const sfGain = sf && typeof sf === 'object' && typeof sf.gain === 'number' ? sf.gain : 1.0;
+      const sfSurf = sf && typeof sf === 'object' && sf.surf === 'bangs' ? SHELL.bangs : SKIN;
+      const srcName = sfClump || n.replace('影', '');
+      const src = byName[srcName] || L, root = src.y, len = src.h;
       let s = SWAY[bangsGroup(n)];
-      return { cell: 40, sel1: FACE, deform: (x, y, out) => {
+      const bTmp = [0, 0];
+      return { cell: sfClump ? 24 : 40, sel1: FACE, deform: (x, y, out) => {
+        const cb = CLUMP_BEND && CLUMP_BEND[srcName];
+        if (cb) {
+          cb(x, y, bTmp);
+          const sx = sfGain === 1 ? bTmp[0] : lerp(x, bTmp[0], sfGain);
+          const sy = sfGain === 1 ? bTmp[1] : lerp(y, bTmp[1], sfGain);
+          surfMap(sfSurf, sx, sy, out); headPose(out);
+          return;
+        }
         s = swayByLayer[src.name] || s;   // 影は、元の前髪と同じばねで動かす
         const t = clamp((y - root) / len, 0, 1);
         const sx = x + len * (s.phi * 0.7 * Math.pow(t, 1.6) + s.phi2 * 0.5 * t * t * t);

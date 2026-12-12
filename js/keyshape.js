@@ -387,7 +387,7 @@ export function setupKeyShapes(env) {
         const yTipUpOpenSkull = yTipUpOpenWorld - group.ay;
         const yTipLoOpenSkull = yTipLoOpenWorld - group.ay;
         const yBiteUpSkull = (typeof M3.biteUpY === 'number' ? M3.biteUpY : (yBiteClosed - 0.8)) - group.ay;
-        const yBiteLoSkull = (typeof M3.biteLoY === 'number' ? M3.biteLoY : (yBiteClosed + 0.6)) - group.ay;
+        const yBiteLoSkull = (typeof M3.biteLoY === 'number' ? M3.biteLoY : (yBiteClosed + 3.2)) - group.ay;
         const sampleCurve = (arr, u) => {
           const f = clamp(u, 0, 1) * (N - 1), i0 = Math.min(Math.floor(f), N - 2);
           return lerp(arr[i0], arr[i0 + 1], f - i0);
@@ -489,11 +489,9 @@ export function setupKeyShapes(env) {
           const d = cavGrid.mesh.pos;
           for (let c = 0; c <= NC; c++) {
             const u = c / NC;
-            let x = cur.xa + (cur.xb - cur.xa) * u;
-            if (c === 0) x += 0.5;
-            else if (c === NC) x -= 0.5;
+            const x = cur.xa + (cur.xb - cur.xa) * u;
             const Uy = sampleCurve(cur.U, u), Ly = Math.max(sampleCurve(cur.Lo, u), Uy);
-            const ins = Math.min(1.0, (Ly - Uy) * 0.12);
+            const ins = Math.min(0.15, (Ly - Uy) * 0.04);
             const ys = [Uy + ins, 0.5 * (Uy + Ly), Ly - ins];
             for (let r = 0; r <= 2; r++) {
               group.apply(x, ys[r], out);
@@ -518,31 +516,41 @@ export function setupKeyShapes(env) {
           const pitchRad = clamp(Math.asin(clamp(sinP, -0.95, 0.95)) * pBoost, -0.72, 0.56);
           const sy = Math.sin(yawRad), cy = Math.cos(yawRad), sp = Math.sin(pitchRad), cp = Math.cos(pitchRad);
           const zPiv = M3.zPivot ?? 0.0;
-          // 牙弓半径固定在颅骨满口宽度；叠加闭嘴自然咬合收敛 + 说话口型轻微联动位移 + 表情露牙上限（防止 わーい 等大张嘴露长牙）
+          // 纯真实 3D 骨骼＋唇形遮挡关系：牙齿与舌头全程 100% 实体存在（alpha = ia），绝不因嘴型/俯仰突然透明消失或跳变；
+          // 上牙固定于上颌颅骨，下牙与舌头随真实下颌张开量 jawDrop 线性连续下移，嘴皮仅作为遮挡窗口！
           const rx = hwRef * (M3.archW ?? 1.12);
           const rz = M3.archDepth ?? 62.0;
           const angMax = M3.archAng ?? 1.54;
           const backTaper = M3.backTaper ?? 0.12;
-          const dyMouth = clamp((yMid - yMidOpenRef) * (M3.mouthFollowY ?? 0.28), -6.0, 6.0);
-          const tOpenUp = sstep(0.08, 0.90, openN);
-          const tOpenLo = sstep(0.14, 1.0, openN);
+          const downTongue = sstep(0.02, 0.24, -sinP);
+          const upPitch = sstep(0.05, 0.28, sinP);
+          const aUpTeeth = ia;
+          const aLoTeeth = ia;
           const yUmLocal = yUm - group.ay;
-          const maxUpShow = M3.maxUpShow ?? 11.5;
-          const yTipUpRaw = lerp(yBiteUpSkull, yTipUpOpenSkull, tOpenUp) + dyMouth * 0.65;
-          const yTipUp = Math.min(yTipUpRaw, yUmLocal + maxUpShow);
-          const yTipLo = lerp(yBiteLoSkull, yTipLoOpenSkull, tOpenLo) + Math.max(0, openN - 1.0) * 14.0 + dyMouth;
-          const jawGap = Math.max(0, yTipLo - yTipUp);
-          const jawDrop = Math.max(0, yTipLo - yBiteLoSkull);
+          const yLmLocal = yLm - group.ay;
+          // 上牙随上唇抬升连续从闭嘴咬合线（yBiteClosed - 0.5）平滑分开至张大嘴位置，绝不突然淡出或跳变
+          const upLiftRaw = Math.max(0, yBiteClosed - yUm);
+          const upTrack = M3.upTrack ?? 0.61;
+          const yBiteUpBase = (typeof M3.biteUpY === 'number' ? M3.biteUpY : (yBiteClosed + (M3.biteUpOff ?? -0.5))) - group.ay;
+          const yTipUp = yBiteUpBase - upLiftRaw * upTrack;
+          // 下牙随真实下颌张开量（yLm - yBiteClosed）从闭嘴咬合线（yBiteClosed + 0.3）线性连续下移，闭嘴时上下牙自然轻合
+          const jawDropRaw = Math.max(0, yLm - yBiteClosed);
+          const jawTrack = M3.jawTrack ?? 0.835;
+          const yBiteLoBase = (typeof M3.biteLoY === 'number' ? M3.biteLoY : (yBiteClosed + (M3.biteLoOff ?? 0.3))) - group.ay;
+          const yTipLo = yBiteLoBase + jawDropRaw * jawTrack;
+          const jawDrop = Math.max(0, yTipLo - yBiteLoBase);
+          const tOpenLo = clamp(jawDropRaw / Math.max(12, yOpenRef * 0.65), 0, 1.25);
           const dxJaw = clamp((0.5 * (cur.xa + cur.xb) - group.ax) * (M3.jawFollowX ?? 0.22), -1.6, 1.6);
           const rxLo = rx * 0.94, rzLo = rz * 0.96;
-          // 闭嘴咬合时下牙轻滑向前上方紧贴上牙内侧，张大嘴时随颞下颌关节弧线略向后下退
-          const zFrontLo = (M3.zFrontLo ?? -5.5) + lerp(M3.biteSlideZ ?? 1.0, -(M3.openSlideZ ?? 1.2), tOpenLo);
+          // 自然轻微覆合＋闭合微前移（闭嘴时下牙轻贴上牙内侧咬合、零穿模；仰头靠真实 3D 透视自然收落至下唇后，低头自然升展）
+          const zFrontLo = (M3.zFrontLo ?? -8.5) + lerp(M3.biteSlideZ ?? 1.6, -(M3.openSlideZ ?? 1.2), clamp(tOpenLo, 0, 1));
           const thkFrontLo = M3.frontThkLo ?? 5.4, thkBack = M3.molarThk ?? 12.2;
 
-          // 1) 真 3D 凹面口腔穹顶（深度与牙弓同步，随九轴头角大幅度呈现空间纵深视差）
+          // 1) 真 3D 凹面口腔穹顶与咽喉拱门（仰视时平滑抬升喉部拱门到视野中心，清楚展现 上牙 -> 软腭双拱 -> 暖莓深喉）
           if (gBack) {
             const d = gBack.mesh.pos, o3 = [0, 0, 0];
-            const bxR = rx * 1.62, byTop = yTipUp - 56, byBot = yTipLo + 58;
+            const upShift = -upPitch * 28.0;
+            const bxR = rx * 1.62, byTop = Math.min(yTipUp, yUmLocal) - 56 + upShift, byBot = Math.max(yTipLo, yLmLocal) + 58 + upShift * 0.5;
             const cavDepth = M3.cavityDepth ?? 74.0;
             for (let c = 0; c <= gBack.nx; c++) {
               const u = c / gBack.nx, sx = u * 2 - 1;
@@ -562,31 +570,38 @@ export function setupKeyShapes(env) {
             drawRaw(gBack.mesh, tBack, ia);
           }
 
-          // 2) 构建真 3D 有机圆拱舌头网格（随上下牙咬合间距 jawGap 自动收平退避，绝不穿出咬合牙缝）
+          // 2) 构建真 3D 纵深 Live2D 舌头：连续附着于真实下颌骨（yTipLo），靠真实 3D 透视实现平视低平、俯视深展、仰视自沉露喉
           if (gTongue) {
             const pts = gTongue.pts, nx = gTongue.nx, ny = gTongue.ny, o3 = [0, 0, 0];
-            const tongueOpen = sstep(4.0, 26.0, jawGap);
-            const zBackT = zFrontLo - rzLo * 0.98;
-            const zTipT = zFrontLo - thkFrontLo * 0.72 - (1 - tongueOpen) * 4.0;
-            const yFloor = yTipLo + lerp(9.0, 4.0, tongueOpen);
-            const domeAmp = lerp(1.5, Math.min(22.5, 6.5 + jawDrop * 0.39), tongueOpen);
+            const tongueOpen = sstep(0.14, 0.78, openN);
+            const zBackT = zFrontLo - rzLo * 1.22;
+            const zTipT = zFrontLo - thkFrontLo * 0.78 - (1 - tongueOpen) * 2.5;
+            const yFloor = yTipLo + 4.4;
+            const domeAmp = lerp(4.5, Math.min(16.2, 8.4 + openN * 6.4), tongueOpen);
+            // 前缘防水裙边：绝对低于下唇与下牙并补偿低头透视上抬，任何圆嘴/俯视均零舌底暗缝
+            const yApron = Math.max(yTipLo, yLmLocal) + 24.0 + Math.max(0, -sp) * 18.0;
             for (let r = 0; r <= ny; r++) {
               const vf = r / ny;
               const zBase = lerp(zBackT, zTipT, vf);
               const tipCurve = sstep(0.55, 1.0, vf);
-              const domeLong = Math.pow(Math.sin(Math.PI * clamp(vf * 0.94 + 0.03, 0, 1)), 0.85);
+              const apron = sstep(0.78, 1.0, vf);
+              // 舌背最高点偏向前中段（v≈0.62），后段顺着真实喉腔自然向后下收倾，强化远近纵深感
+              const domeLong = Math.pow(Math.sin(Math.PI * clamp(vf * 1.02, 0, 1)), 0.78) * (1 - sstep(0.84, 1.0, vf));
+              const rearSlope = (1 - vf) * (1 - vf) * lerp(6.8, 4.2, downTongue);
               for (let c = 0; c <= nx; c++) {
                 const u = c / nx, s = u * 2 - 1, as = Math.abs(s);
-                const z3 = zBase - 4.0 * s * s * tipCurve;
+                const z3 = zBase - 3.2 * s * s * tipCurve * (1 - 0.7 * apron);
                 const csT = clamp(1 - (zFrontLo - z3) / Math.max(10, rzLo), 0.02, 0.995);
                 const snT = Math.sqrt(Math.max(0, 1 - csT * csT));
                 const asT = clamp(Math.acos(csT) / Math.max(0.2, angMax), 0, 1);
                 const taperT = 1 - backTaper * sstep(0.40, 1.0, asT);
                 const thkT = lerp(thkFrontLo, thkBack, sstep(0.24, 0.68, asT));
-                const rxInner = Math.max(8.0, (rxLo * taperT - thkT * 0.72) * snT + 0.5);
+                const rxInner = Math.max(8.0, (rxLo * taperT - thkT * 0.76) * snT + 0.5);
                 const x3 = s * rxInner + dxJaw;
-                const lobeCross = Math.pow(Math.max(0, Math.cos(Math.PI * 0.5 * as)), 1.15) * (1 - 0.085 * Math.exp(-Math.pow(s / 0.22, 2)));
-                const y3 = yFloor - domeLong * lobeCross * domeAmp + (1 - vf) * 2.2;
+                const lobeExp = lerp(0.75, 1.05, downTongue);
+                const lobeCross = Math.pow(Math.max(0, Math.cos(Math.PI * 0.5 * as)), lobeExp) * (1 - 0.11 * Math.exp(-Math.pow(s / 0.19, 2)));
+                const yDome = yFloor + rearSlope - domeLong * lobeCross * domeAmp;
+                const y3 = lerp(yDome, yApron, apron);
                 const ySortT = clamp((y3 - yTipLo) * 0.55, -8, 4);
                 proj3(x3, y3, ySortT, z3, zPiv, sy, cy, sp, cp, cpHead, o3);
                 const k = (r * (nx + 1) + c) * 3;
@@ -623,7 +638,7 @@ export function setupKeyShapes(env) {
           }
 
           // 3) 构建下排真 3D 马蹄牙弓，并与 3D 舌头按真实 3D 深度 z 归并分段绘制
-          if (jLower) {
+          if (jLower && aLoTeeth > 0.004) {
             const loH = M3.lowerH ?? 68.0;
             buildJaw(jLower, {
               isUpper: false, archAng: angMax, rx: rxLo, rz: rzLo, zFront: zFrontLo, backTaper, xOff: dxJaw,
@@ -631,14 +646,14 @@ export function setupKeyShapes(env) {
               hingeLift: jawDrop * (M3.hingeBack ?? 0.0),
             }, sy, cy, sp, cp, cpHead, zPiv);
           }
-          if (jLower && gTongue) {
+          if (jLower && aLoTeeth > 0.004 && gTongue) {
             let il = 0, it = 0;
             const nl = jLower.nq, nt = gTongue.nq, ql = jLower.quads, qt = gTongue.quads;
             while (il < nl || it < nt) {
               if (it >= nt || (il < nl && ql[il].z <= qt[it].z)) {
                 const s0 = il;
                 while (il < nl && (it >= nt || ql[il].z <= qt[it].z)) il++;
-                drawJawRange(jLower, tLower, ia, s0, il - s0);
+                drawJawRange(jLower, tLower, aLoTeeth, s0, il - s0);
               } else {
                 const s0 = it;
                 while (it < nt && (il >= nl || qt[it].z < ql[il].z)) it++;
@@ -647,19 +662,19 @@ export function setupKeyShapes(env) {
             }
           } else if (gTongue) {
             drawJawRange(gTongue, tTongue, ia, 0, gTongue.nq);
-          } else if (jLower) {
-            drawJawRange(jLower, tLower, ia, 0, jLower.nq);
+          } else if (jLower && aLoTeeth > 0.004) {
+            drawJawRange(jLower, tLower, aLoTeeth, 0, jLower.nq);
           }
 
-          // 4) 上排真 3D 马蹄牙弓（颅骨水平刚体＋闭嘴自然向咬合线收敛＋表情露牙上限，含真牙冠比例后槽牙与白狐小虎牙）
-          if (jUpper) {
+          // 4) 上排真 3D 马蹄牙弓（颅骨水平刚体＋小嘴唇包隐牙＋表情露牙上限，含真牙冠比例后槽牙与白狐小虎牙）
+          if (jUpper && aUpTeeth > 0.004) {
             const upH = M3.upperH ?? 64.0;
             buildJaw(jUpper, {
               isUpper: true, archAng: angMax, rx: rx, rz: rz, zFront: M3.zFrontUp ?? -3.5, backTaper,
               yGum: yTipUp - upH, yTip: yTipUp, thkFront: M3.frontThk ?? 6.0, thkBack,
               fangPos: M3.fangPos ?? 0.34, fangDrop: M3.fangDrop ?? 2.6,
             }, sy, cy, sp, cp, cpHead, zPiv);
-            drawJawRange(jUpper, tUpper, ia, 0, jUpper.nq);
+            drawJawRange(jUpper, tUpper, aUpTeeth, 0, jUpper.nq);
           }
         };
       }
