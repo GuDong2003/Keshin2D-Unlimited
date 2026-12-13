@@ -315,7 +315,7 @@ const { CLUMPS, CLUMP_BEND, CLUMP_DEF, HAIR_SHELL, HAT_SWAY, bangsGroup, clumpPa
 });
 // ---- 揺れ物（model.json の physics） は physics.js
 const { PHYS, PHYS_BY_LAYER, PHYS_SLIDERS, kickWardrobePhys, physPart, stepPhys } = (await import('./physics.js?v=' + JS_V)).setupPhysics({
-  DEG, HX, SHELL, SKIN, USER, body, bodyT, byName, clamp, forcedSway, hairPose, headPose, isLayerActive, lerp, makeFrame: (...a) => makeFrame(...a), model,
+  DEG, HX, SHELL, SKIN, USER, body, bodyT, byName, clamp, forcedSway, getSleevePose: (side) => getSleevePose(side), hairPose, headPose, isLayerActive, lerp, makeFrame: (...a) => makeFrame(...a), model,
   pinFrame: (n) => pinFrame(n), pose, q, sstep, surfMap, get exprName() { return ST.exprName; }, get headVX() { return ST.headVX; },
   get idle() { return ST.idle; }, get mouthOpen() { return Math.max(cur.mouthOpen || 0, kmVow.vol || 0); }, get pin() { return pin; },
 });
@@ -324,14 +324,14 @@ wdKickFn = kickWardrobePhys;
 const MV = model.view || {};
 const VIEW = { cx: +(q.get('cx') || MV.cx || 1500), cy: +(q.get('cy') || MV.cy || 1010), half: 1060 / +(q.get('zoom') || MV.zoom || 1) };
 // ---- WebGL2 三渲二 3D 手臂与五指捕捉（model.json の handRig3d。无配置时零开销） は hand3d.js
-const { HAS_HAND_RIG, is2DArmHidden, get2DArmAlpha, stepHands, drawHands3D, handAPI } = await (await import('./hand3d.js?v=' + JS_V)).setupHand3D({
+const { HAS_HAND_RIG, hasRest2DLayer, is2DArmHidden, get2DArmAlpha, getSleevePose, stepHands, drawHands3D, handAPI } = await (await import('./hand3d.js?v=' + JS_V)).setupHand3D({
   DEG, JS_V, ST, TAU, VIEW, bodyT, clamp, gl, lerp, model, prog, q, sstep, view,
 });
 // ---- レイヤーごとの動かし方（目・眉・肌・体の部品、硬い小物の板、髪飾りの目と脚の屈伸の読み込み、classify） は parts.js
 const { cheeks, classify, makeFrame, nose, pin, pinFrame, stepPinEyes } = await (await import('./parts.js?v=' + JS_V)).setupParts({
   CLUMPS, CLUMP_BEND, CLUMP_DEF, DEG, EDGE_BAND, EYE_L, EYE_R, FACE, FIT_Z, HAIR_SHELL, HAT_SWAY, HX, JS_V, LAYERS, NECK_COMPLETE,
   NONE, PHYS_BY_LAYER, PIV, R0, SHELL, SKIN, ST, SWAY, TAU, TILT_Y0, USER, bangsGroup, body, bodyT, brows, byName, clamp, clumpPart,
-  clumpPose, cur, diffW, eyeTune, eyes, get2DArmAlpha, hairPart, hairPose, headPose, lerp, makeGroup, model, one, physPart, pitchY, pose, q, sstep,
+  clumpPose, cur, diffW, eyeTune, eyes, get2DArmAlpha, getSleevePose, hairPart, hairPose, hasRest2DLayer, headPose, lerp, makeGroup, model, one, physPart, pitchY, pose, q, sstep,
   surfMap, swayByLayer, tmp, get F() { return F; }, get mouse() { return mouse; },
 });
 // ---- 口 は mouth.js

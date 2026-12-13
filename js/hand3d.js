@@ -10,8 +10,10 @@ export async function setupHand3D(env) {
   if (!CFG) {
     return {
       HAS_HAND_RIG: false,
+      hasRest2DLayer: () => false,
       is2DArmHidden: () => false,
       get2DArmAlpha: () => 1,
+      getSleevePose: () => null,
       stepHands: () => {},
       drawHands3D: () => {},
       handAPI: null,
@@ -21,6 +23,12 @@ export async function setupHand3D(env) {
   // 加载轻量细分 3D 骨骼手网格（独立通用资产 js/hand3d_mesh.json）
   const meshUrl = new URL('./hand3d_mesh.json?v=' + (JS_V || '1'), import.meta.url).href;
   const MESH = await (await fetch(meshUrl)).json();
+
+  // 可选：加载真 3D 三渲二宽松短袖 + 立体臂袋网格（仅当 model.handRig3d.sleeve 启用时按需加载）
+  const SL_CFG = CFG.sleeve && typeof CFG.sleeve === 'object' ? CFG.sleeve : null;
+  const SL_MESH = SL_CFG
+    ? await (await fetch(new URL('./' + (SL_CFG.mesh || 'sleeve3d_mesh.json') + '?v=' + (JS_V || '1'), import.meta.url).href)).json()
+    : null;
 
   function b64ToBytes(b64) {
     const bin = atob(b64);
@@ -189,6 +197,170 @@ export async function setupHand3D(env) {
     U3[k] = gl.getUniformLocation(prog3d, k);
   }
 
+  // ---- 可选：WebGL2 三渲二 3D 短袖 + 立体蓝色臂袋着色器（双骨肩根/上臂蒙皮 + fwidth 无限清晰袖口条纹） ----
+  const progSleeve = SL_MESH ? (() => {
+    const p = gl.createProgram();
+    gl.attachShader(p, compileShader(gl.VERTEX_SHADER, `#version 300 es
+      layout(location = 0) in vec3 aPos;
+      layout(location = 1) in vec3 aNrm;
+      layout(location = 2) in vec4 aAttr; // x=u(0..1), y=v(0..1), z=matId(0..4)/255, w=wUpper(0..1)
+
+      uniform mat4 uAnchorMat;
+      uniform mat4 uUpperMat;
+      uniform vec4 uView;
+      uniform float uOutlineW;
+      uniform float uPerspK;
+
+      out vec3 vNrm;
+      out vec2 vUV;
+      out float vMatId;
+      out float vRestY;
+
+      void main() {
+        float wUp = aAttr.w;
+        mat4 M = uAnchorMat * (1.0 - wUp) + uUpperMat * wUp;
+        vec4 wp = M * vec4(aPos, 1.0);
+        vec3 wn = normalize(mat3(M) * aNrm);
+
+        float matId = floor(aAttr.z * 255.0 + 0.5);
+        if (uOutlineW > 0.0) {
+          // 袖口内衬腔 (matId=1) 不挤出描边；金色扣与右侧织标略细，主体袖筒与蓝袋保持标准动漫服线粗
+          float os = matId < 0.5 ? 1.08 : (matId < 1.5 ? 0.0 : (matId < 2.5 ? 1.02 : (matId < 3.5 ? 0.72 : 0.45)));
+          wp.xyz += wn * (uOutlineW * os);
+        }
+
+        float pScale = 1.0 / max(0.45, 1.0 - wp.z * uPerspK);
+        vec2 rel = vec2(wp.x - uView.x, (-wp.y) - uView.y) * pScale;
+        vec2 ndc = vec2(rel.x * uView.z, -rel.y * uView.w);
+        float ndcZ = clamp(-wp.z / 2400.0, -0.94, 0.94);
+        if (uOutlineW > 0.0) ndcZ += 0.0010;
+
+        vNrm = wn;
+        vUV = aAttr.xy;
+        vMatId = matId;
+        vRestY = aPos.y;
+        gl_Position = vec4(ndc, ndcZ, 1.0);
+      }
+    `));
+    gl.attachShader(p, compileShader(gl.FRAGMENT_SHADER, `#version 300 es
+      precision highp float;
+      in vec3 vNrm;
+      in vec2 vUV;
+      in float vMatId;
+      in float vRestY;
+      out vec4 o;
+
+      uniform int uPass;         // 0 = 深藏青描边, 1 = 三渲二布料/臂袋/金扣/织标
+      uniform float uAlpha;
+      uniform vec3 uWhiteLit;
+      uniform vec3 uWhiteShd;
+      uniform vec3 uCuffLit;
+      uniform vec3 uCuffShd;
+      uniform vec3 uPkLit;
+      uniform vec3 uPkShd;
+      uniform vec3 uGoldLit;
+      uniform vec3 uGoldShd;
+      uniform vec3 uOutline;
+
+      void main() {
+        float a = uAlpha;
+        if (a <= 0.01) discard;
+        int mid = int(vMatId + 0.5);
+
+        if (uPass == 0) {
+          if (mid == 1) discard; // 内衬不画反面描边
+          o = vec4(uOutline * a, a);
+          return;
+        }
+
+        vec3 N = normalize(vNrm);
+        vec3 L = normalize(vec3(-0.20, 0.54, 0.82));
+        vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));
+        float ndotl = dot(N, L);
+        float ndoth = clamp(dot(N, H), 0.0, 1.0);
+        float nz = clamp(N.z, 0.0, 1.0);
+        vec3 col;
+
+        if (mid == 0) {
+          // 1) 白色机能短袖主体 + 原画风格冷冰蓝肩部阴影与自然衣褶 + 细腻 fwidth 天蓝袖口条纹！
+          float v = vUV.y;
+          float foldWave = 0.08 * sin(vUV.x * 18.85 + 0.9) + 0.05 * cos(vUV.x * 12.56 - 0.6);
+          float ramp = smoothstep(-0.10, 0.34, ndotl + foldWave);
+          // 靠近马甲肩口处柔和的冰蓝冷影（与 Noy 原画 W_O0_05/06 上端冰蓝过渡一致！）
+          float shoulderShd = (1.0 - smoothstep(0.06, 0.42, v)) * 0.46;
+          // 侧面与袖底柔和冷影
+          float rim = pow(1.0 - nz, 2.0);
+          col = mix(uWhiteShd, uWhiteLit, ramp);
+          col = mix(col, mix(uWhiteShd, uCuffLit, 0.28), shoulderShd);
+          col = mix(col, uWhiteShd * 0.93, rim * 0.34);
+
+          // 袖口天蓝宽边 (v >= 0.858) + 上方浅冰白窄带 + 纤细原画同色天蓝缝线 (v ≈ 0.806)
+          float dv = max(fwidth(v), 0.003);
+          float cuffMask = smoothstep(0.858 - dv, 0.858 + dv, v);
+          float stripeBand = smoothstep(0.808 - dv, 0.808 + dv, v) * (1.0 - cuffMask);
+          float seamLine = 1.0 - smoothstep(0.0, dv * 0.95 + 0.0022, abs(v - 0.806));
+          float cuffRamp = smoothstep(-0.20, 0.28, ndotl);
+          vec3 cuffCol = mix(uCuffShd, uCuffLit, cuffRamp);
+          // 蓝边清透水蓝高光
+          cuffCol += vec3(0.08, 0.10, 0.13) * smoothstep(0.62, 0.90, ndoth) * cuffMask;
+          col = mix(col, mix(uWhiteShd * 1.04, uWhiteLit, 0.55), stripeBand * 0.52);
+          col = mix(col, cuffCol, cuffMask);
+          col = mix(col, uCuffShd * 0.86, seamLine * 0.58);
+        } else if (mid == 1) {
+          // 2) 袖口内部阴影腔（前伸手臂直视袖口时呈现自然立体的中空袖筒深影！）
+          float v = vUV.y;
+          float rimBlue = smoothstep(0.87, 0.96, v);
+          vec3 deepCol = mix(uWhiteShd * 0.62, uWhiteShd * 0.88, clamp(v, 0.0, 1.0));
+          vec3 inCuff = uCuffShd * 0.82;
+          col = mix(deepCol, inCuff, rimBlue);
+        } else if (mid == 2) {
+          // 3) 3D 蓝色机能臂袋主体 + 立体翻盖 + 暗扣
+          float ramp = smoothstep(-0.18, 0.20, ndotl);
+          col = mix(uPkShd, uPkLit, ramp);
+          // 原画机能风清透高光条
+          float spec = smoothstep(0.76, 0.89, ndoth);
+          col = mix(col, vec3(0.82, 0.92, 1.00), spec * 0.48);
+          // 翻盖/袋身立体棱边微描深线，让翻盖和主袋边界在正面也层次分明
+          float edgeInk = smoothstep(0.28, 0.06, nz);
+          col = mix(col, uOutline, edgeInk * 0.58);
+        } else if (mid == 3) {
+          // 4) 3D 暖金色方形搭扣
+          float ramp = smoothstep(-0.15, 0.22, ndotl);
+          col = mix(uGoldShd, uGoldLit, ramp);
+          col += vec3(0.12, 0.10, 0.06) * smoothstep(0.75, 0.90, ndoth);
+          float edgeInk = smoothstep(0.24, 0.05, nz);
+          col = mix(col, uOutline, edgeInk * 0.45);
+        } else {
+          // 5) 右袖外侧白色机能织带与金棕条码标牌（匹配 W_O0_05 原画标牌）
+          float ramp = smoothstep(-0.20, 0.25, ndotl);
+          vec3 baseW = mix(uWhiteShd * 0.97, uWhiteLit, ramp);
+          float u = vUV.x, v = vUV.y;
+          // 内部暖金框条 + 中段细密条码横纹
+          float inBox = step(0.24, u) * step(u, 0.78) * step(0.10, v) * step(v, 0.90);
+          float barZone = step(0.28, u) * step(u, 0.72) * step(0.32, v) * step(v, 0.68);
+          float bars = smoothstep(0.35, 0.65, sin(v * 145.0) * 0.5 + 0.5);
+          col = mix(baseW, uGoldLit * 0.94, inBox * 0.62);
+          col = mix(col, vec3(0.28, 0.22, 0.18), barZone * bars * 0.72);
+          // 标牌四周边框极细灰蓝缝线
+          float bdr = max(smoothstep(0.08, 0.02, min(u, 1.0 - u)), smoothstep(0.05, 0.01, min(v, 1.0 - v)));
+          col = mix(col, uWhiteShd * 0.78, bdr * 0.65);
+        }
+
+        o = vec4(col * a, a);
+      }
+    `));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('sleeve3d link: ' + gl.getProgramInfoLog(p));
+    return p;
+  })() : null;
+
+  const US = {};
+  if (progSleeve) {
+    for (const k of ['uAnchorMat', 'uUpperMat', 'uView', 'uOutlineW', 'uPerspK', 'uPass', 'uAlpha', 'uWhiteLit', 'uWhiteShd', 'uCuffLit', 'uCuffShd', 'uPkLit', 'uPkShd', 'uGoldLit', 'uGoldShd', 'uOutline']) {
+      US[k] = gl.getUniformLocation(progSleeve, k);
+    }
+  }
+
   // 合成全屏四边形着色器（将 3D 离屏 FBO 的预乘 RGBA 纹理干净叠加到 2D 主画布）
   const progComp = (() => {
     const p = gl.createProgram();
@@ -242,6 +414,45 @@ export async function setupHand3D(env) {
     R: makeHandVao(posR, nrmR, idxRaw),
     L: makeHandVao(posL, nrmL, idxL),
   };
+
+  // 为 3D 短袖建立每侧独立 VAO（R 含织带标牌，L 含立体蓝色机能臂袋与金扣）
+  const SL_VAO = {};
+  const SL_ICOUNT = {};
+  if (SL_MESH) {
+    const slScale = SL_MESH.posScale || 3000;
+    for (const side of ['R', 'L']) {
+      const sd = SL_MESH[side];
+      if (!sd) continue;
+      const pRaw = new Int16Array(b64ToBytes(sd.posB64).buffer);
+      const nRaw = new Int8Array(b64ToBytes(sd.nrmB64).buffer);
+      const aRaw = b64ToBytes(sd.attrB64);
+      const iRaw = new Uint16Array(b64ToBytes(sd.idxB64).buffer);
+      const posF = new Float32Array(sd.vCount * 3);
+      const nrmF = new Float32Array(sd.vCount * 3);
+      for (let i = 0; i < sd.vCount * 3; i++) {
+        posF[i] = pRaw[i] / slScale;
+        nrmF[i] = nRaw[i] / 127;
+      }
+      const vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+      const bBuf = (loc, data, size, type, norm) => {
+        const b = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, b);
+        gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(loc);
+        gl.vertexAttribPointer(loc, size, type, norm, 0, 0);
+      };
+      bBuf(0, posF, 3, gl.FLOAT, false);
+      bBuf(1, nrmF, 3, gl.FLOAT, false);
+      bBuf(2, aRaw, 4, gl.UNSIGNED_BYTE, true);
+      const eb = gl.createBuffer();
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, eb);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, iRaw, gl.STATIC_DRAW);
+      gl.bindVertexArray(null);
+      SL_VAO[side] = vao;
+      SL_ICOUNT[side] = sd.iCount;
+    }
+  }
 
   // 4x MSAA 离屏 FBO（+ Resolve 纹理），确保 3D 描边与边缘极致抗锯齿、且绝不干扰 2D 深度/掩码状态
   const fboMsaa = gl.createFramebuffer();
@@ -423,6 +634,10 @@ export async function setupHand3D(env) {
     // 用前臂真实长度校准 3D 网格缩放（1 网格单位 = unitScale 模型像素，保证手腕宽度精确对齐 2D 原画！）
     const unitScale = L2 / MESH_L2;
     const sgn = side === 'R' ? -1 : 1; // R=画面左(-1), L=画面右(+1)
+    const uxRest = (el[0] - sh[0]) / (L1 || 1);
+    const uyRest = (el[1] - sh[1]) / (L1 || 1);
+    const restAng = Math.atan2(-uxRest, uyRest); // 与 physics.js arm 约定一致：+角把袖口向左旋（R外展），-角向右旋（L外展）
+    const slPiv = sc.sleevePivot || [sh[0], sh[1]];
     const mkF = () => ({
       thumb: [0, 0, 0, 0], index: [0, 0, 0, 0], middle: [0, 0, 0, 0], ring: [0, 0, 0, 0], pinky: [0, 0, 0, 0],
     });
@@ -430,6 +645,7 @@ export async function setupHand3D(env) {
 
     S[side] = {
       side, sgn, sc, sh, el, wr, L1, L2, unitScale,
+      uxRest, uyRest, restAng,
       active: 0, targetActive: 0,
       wx: wr[0], wy: wr[1], wz: 120,
       twx: wr[0], twy: wr[1], twz: 120,
@@ -441,9 +657,12 @@ export async function setupHand3D(env) {
       face: 'palm',
       hasCam: false,
       lastSeenMs: -1e9,
-      // GPU 蒙皮矩阵缓冲（18 * 16 floats）
+      // GPU 蒙皮矩阵缓冲（19 * 16 floats）+ 3D 短袖肩锚点矩阵
       boneMats: new Float32Array(NBONES * 16),
+      anchorMat: new Float32Array(16),
       shNow: [sh[0], sh[1]],
+      // 联动 2D 短袖/马甲肩部微联动的实时跟随姿态（由 3D 上臂 shoulder->elbow 向量驱动，待机时平滑归零）
+      sleeve: { active: 0, px: slPiv[0], py: slPiv[1], ux: uxRest, uy: uyRest, angle: 0, liftOut: 0, foreScale: 1, wideScale: 1, tuckX: 0, tuckY: 0 },
     };
   }
 
@@ -662,7 +881,11 @@ export async function setupHand3D(env) {
   function solve3DSkeleton(st) {
     bodyT(st.sh[0], st.sh[1], st.shNow);
     const act = st.active;
-    if (act <= 0.002) return;
+    if (act <= 0.002) {
+      const sl = st.sleeve;
+      sl.active = 0; sl.angle = 0; sl.liftOut = 0; sl.foreScale = 1; sl.wideScale = 1; sl.tuckX = 0; sl.tuckY = 0;
+      return;
+    }
 
     const sc = st.unitScale;
     const L1 = MESH_L1 * sc; // 精确对应上臂长度
@@ -698,6 +921,60 @@ export async function setupHand3D(env) {
     const upperY = vNorm(vSub(el3, sh3));
     const foreY = vNorm(vSub(wr3, el3));
     const palmX = st.basis[0], palmY = st.basis[1], palmZ = st.basis[2];
+
+    // 同步计算 2D 短袖联动姿态（绕马甲袖窿肩缝支点旋转 + 前伸 3D 透视缩短 + 高抬肩根微收防止顶出马甲肩线）
+    {
+      const sl = st.sleeve;
+      const sx2 = upperY[0], sy2 = -upperY[1]; // 转为模型 2D 方向（+X右, +Y下）
+      const proj = Math.hypot(sx2, sy2);
+      const liveAng = proj > 0.04 ? Math.atan2(-sx2, sy2) : st.restAng;
+      let dAng = liveAng - st.restAng;
+      while (dAng > Math.PI) dAng -= TAU;
+      while (dAng < -Math.PI) dAng += TAU;
+      dAng *= sstep(0.06, 0.30, proj);
+      // outAng > 0 表示向外/向上抬臂，outAng < 0 表示向胸前微收
+      // 注意：2D 宽松短袖中轴自然比上臂骨线略外倾约 4.5°（0.078 rad），对齐真实袖中轴后再 1:1 跟随，
+      // 这样从 0° 垂手到 80° 高举欢呼，袖口始终 100% 居中包裹 3D 上臂，上下两侧均不露缝！
+      const outAng = -st.sgn * dAng;
+      const bias = 0.078 * sstep(0.06, 0.28, Math.abs(outAng));
+      const adjOut = outAng - bias;
+      // 分段弹性曲线：0°~58° 几乎 1:1 紧跟上臂，>58° 柔顺软限至 78°（1.36 rad）防止极端举臂扯脱肩缝
+      let slOut;
+      if (adjOut >= 0) {
+        const knee = 1.00; // ~57° 内精确 1:1 紧跟
+        const extra = 0.38; // 额外软限区间，总上限 ~79°
+        slOut = adjOut <= knee ? adjOut : knee + extra * Math.tanh((adjOut - knee) / extra);
+      } else {
+        const maxIn = 0.28; // 内收柔限至 ~16°
+        slOut = -maxIn * Math.tanh((-adjOut * 0.80) / maxIn);
+      }
+      // 仅在 >36° 高抬时对袖子肩根做轻微回缩，防止肩顶外角顶出马甲肩线（袖口保持 0 偏移居中套住上臂！）
+      const hiLift = sstep(0.62, 1.32, Math.max(0, slOut)) * act;
+      const zFwd = clamp(upperY[2], 0, 1);
+      const foreAmt = sstep(0.16, 0.92, zFwd) * act;
+      sl.active = act;
+      sl.angle = (-st.sgn) * slOut * act;
+      sl.liftOut = Math.max(0, slOut) * act;
+      sl.foreScale = lerp(1.0, 0.82, foreAmt);
+      sl.wideScale = lerp(1.0, 1.06, foreAmt);
+      sl.tuckX = -st.sgn * hiLift * 36;
+      sl.tuckY = hiLift * 52;
+    }
+
+    // 3D 短袖肩锚点矩阵：肩口最内圈仅跟随上臂 24% 抬幅，牢牢缝在马甲袖窿内，绝不顶出马甲肩线！
+    if (progSleeve) {
+      const restY3 = vNorm([st.uxRest, -st.uyRest, -0.05]);
+      const ancY = vNorm(vLerp(restY3, upperY, 0.24));
+      const [aX, aY, aZ] = basisAlongY(ancY, [0, 0, 1]);
+      m4Basis(aX, aY, aZ, sh3, sc, TMP_A);
+      const bp0 = BIND_POS[st.side][0];
+      const G = TMP_A;
+      for (let k = 0; k < 12; k++) st.anchorMat[k] = G[k];
+      st.anchorMat[12] = G[12] - (G[0] * bp0[0] + G[4] * bp0[1] + G[8]  * bp0[2]);
+      st.anchorMat[13] = G[13] - (G[1] * bp0[0] + G[5] * bp0[1] + G[9]  * bp0[2]);
+      st.anchorMat[14] = G[14] - (G[2] * bp0[0] + G[6] * bp0[1] + G[10] * bp0[2]);
+      st.anchorMat[15] = 1;
+    }
 
     // 上臂基：Y 沿肩->肘，Z 朝向前方/外侧
     const [uX, uY, uZ] = basisAlongY(upperY, [0, 0, 1]);
@@ -880,11 +1157,17 @@ export async function setupHand3D(env) {
     if (sig !== lastStatusSig) { lastStatusSig = sig; notify(); }
   }
 
-  // 2D 原画手臂控制（静息显示原画 2D 垂手，抬起 3D 手臂时平滑淡出对应侧 2D 原画手臂）
+  // 2D 原画手臂与短袖控制（静息显示 100% 原画 2D 垂手与短袖；抬起 3D 手臂时平滑淡出对应侧 2D 垂手及 2D 短袖/臂袋）
   const ARM2D_BY_LAYER = {};
   for (const side of SIDES) {
     const sc = CFG.sides[side];
     if (sc.rest2DLayer) ARM2D_BY_LAYER[sc.rest2DLayer] = side;
+    if (Array.isArray(sc.rest2DLayers)) {
+      for (const ln of sc.rest2DLayers) if (ln) ARM2D_BY_LAYER[ln] = side;
+    }
+  }
+  function hasRest2DLayer(layerName) {
+    return !!ARM2D_BY_LAYER[layerName];
   }
   function get2DArmAlpha(layerName) {
     const side = ARM2D_BY_LAYER[layerName];
@@ -897,7 +1180,7 @@ export async function setupHand3D(env) {
     return S[side].active > 0.30;
   }
 
-  // ---- 渲染 3D 三渲二手臂与五指并合成到 2D 主画布 ----
+  // ---- 渲染 3D 三渲二手臂、短袖与五指并合成到 2D 主画布 ----
   // 调色板：严格取自 Noy 原画 4K 肤色与 #5B3530 暖棕轮廓线
   const PAL = CFG.palette || {};
   const COL_LIT = PAL.lit || [1.000, 0.962, 0.938];
@@ -906,10 +1189,21 @@ export async function setupHand3D(env) {
   const COL_NAIL = PAL.nail || [0.976, 0.836, 0.798];
   const COL_OUTLINE = PAL.outline || [0.415, 0.245, 0.218];
 
-  // 注意：顶点着色器中 rel.y = (-wp.y) - uView.y（因为骨骼输出标准右手 y3d = -modelY）
-  // 让我们立刻检查上面顶点着色器第 94 行：刚才写的是 `wp.y - uView.y`，
-  // 让我们在这里把着色器公式改成精确的 `rel = vec2(wp.x - uView.x, (-wp.y) - uView.y)`！
-  // layerPass: 'back' = 短袖内部大臂 (-9.0..-3.55), 'front' = 短袖口下方完整肘+前臂+五指 (-3.92..+9.0), 'all' = 全手臂
+  const SPAL = (SL_CFG && SL_CFG.palette) || {};
+  const SL_WHITE_LIT = SPAL.whiteLit || [0.992, 0.992, 0.996];
+  const SL_WHITE_SHD = SPAL.whiteShd || [0.863, 0.894, 0.961];
+  const SL_CUFF_LIT = SPAL.cuffLit || [0.604, 0.733, 0.929];
+  const SL_CUFF_SHD = SPAL.cuffShd || [0.424, 0.565, 0.780];
+  const SL_PK_LIT = SPAL.pkLit || [0.335, 0.565, 0.845];
+  const SL_PK_SHD = SPAL.pkShd || [0.145, 0.310, 0.565];
+  const SL_GOLD_LIT = SPAL.goldLit || [0.988, 0.816, 0.471];
+  const SL_GOLD_SHD = SPAL.goldShd || [0.840, 0.595, 0.240];
+  const SL_OUTLINE = SPAL.outline || [0.145, 0.215, 0.375];
+
+  // layerPass:
+  //   'back'  = 马甲后方：同深度缓冲绘制 3D 短袖（含内衬腔与立体蓝袋）+ 3D 上臂（-9.0..-3.22），马甲袖窿天然遮罩肩根
+  //   'front' = 马甲前方：从短袖口外缘无缝接出 3D 手肘 + 前臂 + 五指（-3.50..+9.0）
+  //   'all'   = 全手臂（含短袖）
   function drawHands3D(layerPass = 'all') {
     let anyDraw = false;
     for (const side of SIDES) if (S[side].active > 0.01) anyDraw = true;
@@ -926,7 +1220,6 @@ export async function setupHand3D(env) {
     gl.clearDepth(1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-    gl.useProgram(prog3d);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
     gl.depthMask(true);
@@ -934,19 +1227,24 @@ export async function setupHand3D(env) {
     gl.disable(gl.BLEND); // 3D 内部按不透明实心深度排序，避免自重叠发虚！整体淡入由合成阶段控制
 
     const aspect = w / h;
-    gl.uniform4f(U3.uView, VIEW.cx, VIEW.cy, 1 / (VIEW.half * aspect), 1 / VIEW.half);
-    gl.uniform1f(U3.uPerspK, 1 / 5200);
-    gl.uniform1f(U3.uCutMinY, layerPass === 'front' ? -3.52 : -9.0);
+    const vx = VIEW.cx, vy = VIEW.cy, vz = 1 / (VIEW.half * aspect), vw = 1 / VIEW.half;
+    const perspK = 1 / 5200;
+    // 屏幕等宽描边：皮肤保持 ~1.68px 柔和暖棕，服装短袖保持 ~1.44px 细腻冷蓝灰衣线（与 Noy 2D 袖子线条 1:1 融合！）
+    const pxToModel = (2 * VIEW.half) / h;
+    const outlineModelW = clamp(pxToModel * 1.68, 1.8, 8.8);
+    const sleeveOutlineW = clamp(pxToModel * 1.44, 1.5, 7.6);
+
+    // 1a) 先绘制 3D 手臂与五指
+    gl.useProgram(prog3d);
+    gl.uniform4f(U3.uView, vx, vy, vz, vw);
+    gl.uniform1f(U3.uPerspK, perspK);
+    gl.uniform1f(U3.uCutMinY, layerPass === 'front' ? (progSleeve ? -3.48 : -3.52) : -9.0);
     gl.uniform1f(U3.uCutMaxY, layerPass === 'back' ? -3.22 : 9.0);
     gl.uniform3fv(U3.uColLit, COL_LIT);
     gl.uniform3fv(U3.uColShd, COL_SHD);
     gl.uniform3fv(U3.uColBlush, COL_BLUSH);
     gl.uniform3fv(U3.uColNail, COL_NAIL);
     gl.uniform3fv(U3.uColOutline, COL_OUTLINE);
-
-    // 屏幕等宽描边：保持约 1.68px 柔和暖棕动漫细描边（与 Noy 原画线条粗细 1:1 融合）
-    const pxToModel = (2 * VIEW.half) / h;
-    const outlineModelW = clamp(pxToModel * 1.68, 1.8, 8.8);
 
     for (const side of SIDES) {
       const st = S[side];
@@ -958,7 +1256,7 @@ export async function setupHand3D(env) {
       gl.uniformMatrix4fv(U3.uBones, false, st.boneMats);
       gl.uniform1f(U3.uAlpha, alpha);
 
-      // Pass 1: 暖棕 #5B3530 反面挤出描边（自动在所有重叠手指、手掌、手肘周围生成锐利分离轮廓线！）
+      // Pass 1: 暖棕 #5B3530 反面挤出描边
       gl.cullFace(gl.FRONT);
       gl.uniform1i(U3.uPass, 0);
       gl.uniform1f(U3.uOutlineW, outlineModelW);
@@ -969,6 +1267,48 @@ export async function setupHand3D(env) {
       gl.uniform1i(U3.uPass, 1);
       gl.uniform1f(U3.uOutlineW, 0.0);
       gl.drawElements(gl.TRIANGLES, ICOUNT, gl.UNSIGNED_SHORT, 0);
+    }
+
+    // 1b) 在同一个 MSAA 深度缓冲中绘制真 3D 宽松短袖 + 中空内衬 + 立体蓝袋/织标（仅 back / all Pass！）
+    //     与 3D 上臂共享硬件 Z-Buffer -> 任意 360° 角度严密包裹上臂，绝不露臂、绝不穿帮！
+    if (progSleeve && layerPass !== 'front') {
+      gl.useProgram(progSleeve);
+      gl.uniform4f(US.uView, vx, vy, vz, vw);
+      gl.uniform1f(US.uPerspK, perspK);
+      gl.uniform3fv(US.uWhiteLit, SL_WHITE_LIT);
+      gl.uniform3fv(US.uWhiteShd, SL_WHITE_SHD);
+      gl.uniform3fv(US.uCuffLit, SL_CUFF_LIT);
+      gl.uniform3fv(US.uCuffShd, SL_CUFF_SHD);
+      gl.uniform3fv(US.uPkLit, SL_PK_LIT);
+      gl.uniform3fv(US.uPkShd, SL_PK_SHD);
+      gl.uniform3fv(US.uGoldLit, SL_GOLD_LIT);
+      gl.uniform3fv(US.uGoldShd, SL_GOLD_SHD);
+      gl.uniform3fv(US.uOutline, SL_OUTLINE);
+
+      for (const side of SIDES) {
+        const st = S[side];
+        if (st.active <= 0.01 || !SL_VAO[side]) continue;
+        const alpha = sstep(0.06, 0.30, st.active);
+        if (alpha <= 0.01) continue;
+
+        gl.bindVertexArray(SL_VAO[side]);
+        gl.uniformMatrix4fv(US.uAnchorMat, false, st.anchorMat);
+        // uUpperMat 就是 boneMats[0..15]（upperArm 骨世界逆绑定矩阵！）
+        gl.uniformMatrix4fv(US.uUpperMat, false, st.boneMats.subarray(0, 16));
+        gl.uniform1f(US.uAlpha, alpha);
+
+        // Pass 1: 深藏青 #1A2645 服装轮廓线
+        gl.cullFace(gl.FRONT);
+        gl.uniform1i(US.uPass, 0);
+        gl.uniform1f(US.uOutlineW, sleeveOutlineW);
+        gl.drawElements(gl.TRIANGLES, SL_ICOUNT[side], gl.UNSIGNED_SHORT, 0);
+
+        // Pass 2: 白色短袖 + 天蓝袖口条纹 + 阴影内衬 + 3D 蓝袋/金扣/织标
+        gl.cullFace(gl.BACK);
+        gl.uniform1i(US.uPass, 1);
+        gl.uniform1f(US.uOutlineW, 0.0);
+        gl.drawElements(gl.TRIANGLES, SL_ICOUNT[side], gl.UNSIGNED_SHORT, 0);
+      }
     }
 
     // 2. MSAA Resolve -> texRes
@@ -1016,10 +1356,17 @@ export async function setupHand3D(env) {
     snapNow: (tMs = 0) => stepHands(0, tMs),
   };
 
+  function getSleevePose(side) {
+    const st = S[side];
+    return st ? st.sleeve : null;
+  }
+
   return {
     HAS_HAND_RIG: true,
+    hasRest2DLayer,
     is2DArmHidden,
     get2DArmAlpha,
+    getSleevePose,
     stepHands,
     drawHands3D,
     handAPI,

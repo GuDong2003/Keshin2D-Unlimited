@@ -216,7 +216,7 @@ export function setupRender(env) {
         continue;
       }
       const p = d.p, L = p.L;
-      if (!isLayerActive(L.name)) continue;
+      if (!isLayerActive(L.name) || is2DArmHidden(L.name)) continue;
       if (!ST.showHair && /^(結び髪|後ろ髪|頭\/前髪|頭\/帽子|頭\/ピン留め|頭\/顔\/輪郭\/前髪影)/.test(L.path)) continue;
       const a = (d.alpha ? d.alpha() : p.alpha() * (L.hidden && !p.diff ? 0 : 1)) * L.opacity;
       if (a <= 0.003) continue;

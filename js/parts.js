@@ -1,7 +1,7 @@
 // レイヤーごとの動かし方（目・眉・肌・体の部品、硬い小物の板、髪飾りの目と脚の屈伸の読み込み、classify）。avatar.js から分けた（Unlimited のリファクタリングの段階 1。中身は変えていない）。
 // env: avatar.js の値と関数（CLUMPS・CLUMP_DEF・DEG・EDGE_BAND・EYE_L・EYE_R・FACE・FIT_Z・HAIR_SHELL・HAT_SWAY・HX・JS_V・LAYERS・NECK_COMPLETE・NONE・PHYS_BY_LAYER・PIV・R0・SHELL・SKIN・ST・SWAY・TAU・TILT_Y0・USER・bangsGroup・body・bodyT・brows・byName・clamp・clumpPart・clumpPose・cur・diffW・eyeTune・eyes・hairPart・hairPose・headPose・lerp・makeGroup・model・one・physPart・pitchY・pose・q・sstep・surfMap・swayByLayer・tmp）、そのときの値（getter）: F・mouse
 export async function setupParts(env) {
-  const { CLUMPS, CLUMP_BEND, CLUMP_DEF, DEG, EDGE_BAND, EYE_L, EYE_R, FACE, FIT_Z, HAIR_SHELL, HAT_SWAY, HX, JS_V, LAYERS, NECK_COMPLETE, NONE, PHYS_BY_LAYER, PIV, R0, SHELL, SKIN, ST, SWAY, TAU, TILT_Y0, USER, bangsGroup, body, bodyT, brows, byName, clamp, clumpPart, clumpPose, cur, diffW, eyeTune, eyes, get2DArmAlpha = () => 1, hairPart, hairPose, headPose, lerp, makeGroup, model, one, physPart, pitchY, pose, q, sstep, surfMap, swayByLayer, tmp } = env;
+  const { CLUMPS, CLUMP_BEND, CLUMP_DEF, DEG, EDGE_BAND, EYE_L, EYE_R, FACE, FIT_Z, HAIR_SHELL, HAT_SWAY, HX, JS_V, LAYERS, NECK_COMPLETE, NONE, PHYS_BY_LAYER, PIV, R0, SHELL, SKIN, ST, SWAY, TAU, TILT_Y0, USER, bangsGroup, body, bodyT, brows, byName, clamp, clumpPart, clumpPose, cur, diffW, eyeTune, eyes, get2DArmAlpha = () => 1, getSleevePose = null, hairPart, hairPose, hasRest2DLayer = () => false, headPose, lerp, makeGroup, model, one, physPart, pitchY, pose, q, sstep, surfMap, swayByLayer, tmp } = env;
   function eyePart(L, key) {
     const e = eyes[key], sel = key === 'R' ? EYE_R : EYE_L, n = L.name;
     const isIris = /瞳ベース|瞳孔|^ハイライト|ハート|しいたけ|ぐるぐる|闇/.test(n);
@@ -93,13 +93,33 @@ export async function setupParts(env) {
   const pin = makeGroup(1840, 535, SHELL.bangs, 0.5);
   const tmp2 = [0, 0];
   function bodyPart(L) {
-    // 体のパーツは、体の動きのまま（3D 手臂启用时，原画 2D 垂手通过 get2DArmAlpha 在抬手瞬间平滑淡出）
-    const p = { cell: 60, deform: bodyT };
-    if (get2DArmAlpha) {
-      const n = L.name;
-      if (model.handRig3d && model.handRig3d.sides && Object.values(model.handRig3d.sides).some((s) => s.rest2DLayer === n)) {
-        p.alpha = () => get2DArmAlpha(n);
-      }
+    // 体のパーツは、体の動きのまま（3D 手臂/短袖启用时，对应侧 2D 垂手平滑淡出；马甲肩部可按 model.handRig3d.vestLift 做局部微联动）
+    const vl = model.handRig3d && model.handRig3d.vestLift && model.handRig3d.vestLift[L.name];
+    let p;
+    if (vl && getSleevePose) {
+      p = {
+        cell: 28,
+        deform: (x, y, out) => {
+          const sp = getSleevePose(vl.side);
+          if (sp && sp.liftOut > 0.25) {
+            const lift = sstep(0.25, 1.25, sp.liftOut);
+            // 仅作用于外侧肩带顶角区域（胸袋、拉链、领口、下摆权重严格为 0，保持纹丝不动）
+            const wx = vl.xOuter < vl.xInner ? (1 - sstep(vl.xOuter, vl.xInner, x)) : sstep(vl.xInner, vl.xOuter, x);
+            const wy = 1 - sstep(vl.yTop, vl.yBot, y);
+            const w = wx * wy * lift;
+            if (w > 1e-4) {
+              bodyT(x + (vl.dxMax || 0) * w, y + (vl.dyMax || -22) * w, out);
+              return;
+            }
+          }
+          bodyT(x, y, out);
+        },
+      };
+    } else {
+      p = { cell: 60, deform: bodyT };
+    }
+    if (hasRest2DLayer(L.name)) {
+      p.alpha = () => get2DArmAlpha(L.name);
     }
     return p;
   }
@@ -234,7 +254,14 @@ export async function setupParts(env) {
   function classify(L) {
     const n = L.name, path = L.path;
     if (LEG_PART[n]) return legPart(L, LEG_PART[n]);
-    if (PHYS_BY_LAYER[n]) return physPart(L, PHYS_BY_LAYER[n]);
+    if (PHYS_BY_LAYER[n]) {
+      const pp = physPart(L, PHYS_BY_LAYER[n]);
+      if (hasRest2DLayer(n)) {
+        const prevA = pp.alpha || one;
+        pp.alpha = () => prevA() * get2DArmAlpha(n);
+      }
+      return pp;
+    }
     // model.json の eyeAttach（レイヤーの名前の一覧。書かなければ、無し = 前と同じ）: 肌の絵から分けた、目のすぐ下の印（ほほの斜線・点）。
     // 肌の絵に入れたままだと、下を向くと、目が印の上へ滑って隠れ、上を向くと、印が口の横まで取り残される。顔の輪郭の内側だけに描く
     if ((model.eyeAttach || []).includes(n)) return eyeFollowPart(FACE);

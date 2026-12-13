@@ -1,7 +1,7 @@
 // 揺れ物（model.json の physics）。avatar.js から分けた（Unlimited のリファクタリングの段階 1。中身は変えていない）。
 // env: avatar.js の値と関数（DEG・HX・SHELL・SKIN・USER・body・bodyT・byName・clamp・forcedSway・hairPose・headPose・lerp・makeFrame・model・pinFrame・pose・q・sstep・surfMap）、そのときの値（getter）: exprName・headVX・idle・pin
 export function setupPhysics(env) {
-  const { DEG, HX, SHELL, SKIN, USER, body, bodyT, byName, clamp, forcedSway, hairPose, headPose, isLayerActive = () => true, lerp, makeFrame, model, pinFrame, pose, q, sstep, surfMap } = env;
+  const { DEG, HX, SHELL, SKIN, USER, body, bodyT, byName, clamp, forcedSway, getSleevePose = null, hairPose, headPose, isLayerActive = () => true, lerp, makeFrame, model, pinFrame, pose, q, sstep, surfMap } = env;
   // ---- 揺れ物（model.json の physics）------------------------------------------
   // 髪のほかに揺らしたい物（帽子、髪飾りの鎖、胸のリボンなど）を、キャラごとの設定で指定する。エンジンはキャラを知らない。
   //   id・label   操作パネル（「飾りごとに決める」「揺れ物」）と書き出しで使う名前。label は、使う人が読んで分かる言葉にする
@@ -171,10 +171,28 @@ export function setupPhysics(env) {
       const side = s.side || (s.px < HX ? -1 : 1), inM = typeof s.inMax === 'number' ? s.inMax : s.max * 0.42;
       // 正の角は、支点より下を画面の左へ回す。画面の左の腕（side −1）は、正が外、負が内
       const soft = (a, outM, inMM) => (a * side > 0 ? side * inMM * Math.tanh((a * side) / inMM) : -side * outM * Math.tanh((-a * side) / outM));
-      const dx = x - s.px, dy = y - s.py, t = clamp(dy / s.len, 0, 1);
+      const dx0 = x - s.px, dy0 = y - s.py, t = clamp(dy0 / s.len, 0, 1);
       const aR = soft(s.phi, s.max, inM), aT = soft(s.phi2, s.max * 1.25, inM * 1.15);
-      const a = aR + (aT - aR) * Math.pow(t, 1.5), c = Math.cos(a), sn = Math.sin(a);
-      out[0] = s.px + dx * c - dy * sn; out[1] = s.py + dx * sn + dy * c;
+      const aPhys = aR + (aT - aR) * Math.pow(t, 1.5);
+      const sp = s.handSide && getSleevePose ? getSleevePose(s.handSide) : null;
+      if (sp && sp.active > 1e-4) {
+        // 3D 抬手实时联动短袖（与同组臂袋 1:1 锁定）：肩缝支点平滑过渡 + 沿上臂轴前伸透视缩短 + 同步旋转与肩根微收
+        const px = lerp(s.px, sp.px, sp.active), py = lerp(s.py, sp.py, sp.active);
+        let lx = x - px, ly = y - py;
+        const along = lx * sp.ux + ly * sp.uy;
+        const across = -lx * sp.uy + ly * sp.ux;
+        const al2 = along > 0 ? along * sp.foreScale : along;
+        const ac2 = across * sp.wideScale;
+        lx = al2 * sp.ux - ac2 * sp.uy;
+        ly = al2 * sp.uy + ac2 * sp.ux;
+        const a = sp.angle + aPhys, c = Math.cos(a), sn = Math.sin(a);
+        const rootW = 1 - sstep(140, 480, along); // 仅高抬时柔和回缩肩根，袖口 100% 居中锁定 3D 上臂
+        out[0] = px + lx * c - ly * sn + sp.tuckX * rootW;
+        out[1] = py + lx * sn + ly * c + sp.tuckY * rootW;
+        return;
+      }
+      const c = Math.cos(aPhys), sn = Math.sin(aPhys);
+      out[0] = s.px + dx0 * c - dy0 * sn; out[1] = s.py + dx0 * sn + dy0 * c;
       return;
     }
     if (s.type === 'pendulum') {
