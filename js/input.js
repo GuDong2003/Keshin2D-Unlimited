@@ -87,7 +87,7 @@ export async function setupInput(env) {
   // 体と手のモデルは、入れたときに初めて読み込む（入れていなければ、重さは前と同じ）。顔を外すと、カメラでは顔を読まず、正面でまばたきだけする
   try { localStorage.removeItem('keshin2d.ui.camTrack.v1'); } catch (e) { /* 前の版が覚えていた選び方を消す。消せなくても使わない */ }
   ST.track = { face: true, body: false, hand: false };
-  ST.pose = null; ST.hands = null; ST.handednesses = null; ST.handWorld = null;
+  ST.pose = null; ST.hands = null; ST.handednesses = null; ST.handWorld = null; ST.handFrameSeq = 0;
   const trk = { mp: null, files: null, body: null, hand: null, loading: { body: false, hand: false }, ms: 0 };
   async function loadTracker(kind) {
     if (!trk.mp || trk[kind] || trk.loading[kind]) return;
@@ -95,7 +95,14 @@ export async function setupInput(env) {
     try {
       trk[kind] = kind === 'body'
         ? await trk.mp.PoseLandmarker.createFromOptions(trk.files, { baseOptions: { modelAssetPath: MP_POSE, delegate: 'GPU' }, runningMode: 'VIDEO', numPoses: 1 })
-        : await trk.mp.HandLandmarker.createFromOptions(trk.files, { baseOptions: { modelAssetPath: MP_HAND, delegate: 'GPU' }, runningMode: 'VIDEO', numHands: 2 });
+        : await trk.mp.HandLandmarker.createFromOptions(trk.files, {
+            baseOptions: { modelAssetPath: MP_HAND, delegate: 'GPU' },
+            runningMode: 'VIDEO',
+            numHands: 2,
+            minHandDetectionConfidence: 0.62,
+            minHandPresenceConfidence: 0.62,
+            minTrackingConfidence: 0.58,
+          });
     } catch (err) {
       console.error(err);
       status(t('status.trkFail', { kind: t(kind === 'body' ? 'cam.body' : 'cam.hand'), err: err.message }));
@@ -113,7 +120,7 @@ export async function setupInput(env) {
     ST.track[kind] = !!on;
     if (kind === 'face' && !on) faceRest();
     if (kind === 'body' && !on) ST.pose = null;
-    if (kind === 'hand' && !on) { ST.hands = null; ST.handednesses = null; ST.handWorld = null; }
+    if (kind === 'hand' && !on) { ST.hands = null; ST.handednesses = null; ST.handWorld = null; ST.handFrameSeq = (ST.handFrameSeq || 0) + 1; }
     if (on && kind !== 'face') loadTracker(kind);
   };
   ST.resetTrack = () => { ST.setTrack('face', true); ST.setTrack('body', false); ST.setTrack('hand', false); };
@@ -213,6 +220,7 @@ export async function setupInput(env) {
       ST.hands = r.landmarks && r.landmarks.length ? r.landmarks : null;
       ST.handednesses = r.handednesses && r.handednesses.length ? r.handednesses : null;
       ST.handWorld = r.worldLandmarks && r.worldLandmarks.length ? r.worldLandmarks : null;
+      ST.handFrameSeq = (ST.handFrameSeq || 0) + 1;
     }
     const ms = performance.now() - t0;
     trk.ms = trk.ms ? lerp(trk.ms, ms, 0.1) : ms;
@@ -220,7 +228,8 @@ export async function setupInput(env) {
     const camAsp = (cam.videoWidth > 0 && cam.videoHeight > 0) ? (cam.videoWidth / cam.videoHeight) : (4 / 3);
     ST.camAspect = camAsp;
     if (faceLm && faceLm[1]) {
-      ST.faceCenterX = faceLm[1].x;
+      ST.faceCenterX = typeof ST.faceCenterX === 'number' ? lerp(ST.faceCenterX, faceLm[1].x, 0.14) : faceLm[1].x;
+      ST.faceCenterY = typeof ST.faceCenterY === 'number' ? lerp(ST.faceCenterY, faceLm[1].y, 0.14) : faceLm[1].y;
       if (faceLm[10] && faceLm[152] && faceLm[234] && faceLm[454]) {
         const fh = Math.hypot((faceLm[152].x - faceLm[10].x) * camAsp, faceLm[152].y - faceLm[10].y);
         const fw = Math.hypot((faceLm[454].x - faceLm[234].x) * camAsp, faceLm[454].y - faceLm[234].y);

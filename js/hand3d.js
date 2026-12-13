@@ -614,17 +614,103 @@ export async function setupHand3D(env) {
       v[2] * c + cr[2] * s + ax[2] * d * (1 - c),
     ];
   }
-  // Gram-Schmidt 正交化并平滑插值 3x3 旋转基 [X, Y, Z]
+  // Gram-Schmidt 正交化 + 单位四元数最短弧 Slerp（彻底消除 180° 翻掌向量坍缩与奇点鬼畜）
   function orthoBasis(X, Y) {
     const y = vNorm(Y);
-    const z = vNorm(vCross(X, y));
+    let z = vCross(X, y);
+    if (vLen(z) < 1e-4) z = [0, 0, 1];
+    z = vNorm(z);
     const x = vNorm(vCross(y, z));
     return [x, y, z];
   }
-  function lerpBasis(A, B, t) {
-    const x = vLerp(A[0], B[0], t);
-    const y = vLerp(A[1], B[1], t);
-    return orthoBasis(x, y);
+  function basisToQuat(B) {
+    const X = B[0], Y = B[1], Z = B[2];
+    const m00 = X[0], m10 = X[1], m20 = X[2];
+    const m01 = Y[0], m11 = Y[1], m21 = Y[2];
+    const m02 = Z[0], m12 = Z[1], m22 = Z[2];
+    const tr = m00 + m11 + m22;
+    let qx, qy, qz, qw;
+    if (tr > 0) {
+      const s = Math.sqrt(tr + 1.0) * 2;
+      qw = 0.25 * s; qx = (m21 - m12) / s; qy = (m02 - m20) / s; qz = (m10 - m01) / s;
+    } else if (m00 > m11 && m00 > m22) {
+      const s = Math.sqrt(Math.max(1e-8, 1.0 + m00 - m11 - m22)) * 2;
+      qw = (m21 - m12) / s; qx = 0.25 * s; qy = (m01 + m10) / s; qz = (m02 + m20) / s;
+    } else if (m11 > m22) {
+      const s = Math.sqrt(Math.max(1e-8, 1.0 + m11 - m00 - m22)) * 2;
+      qw = (m02 - m20) / s; qx = (m01 + m10) / s; qy = 0.25 * s; qz = (m12 + m21) / s;
+    } else {
+      const s = Math.sqrt(Math.max(1e-8, 1.0 + m22 - m00 - m11)) * 2;
+      qw = (m10 - m01) / s; qx = (m02 + m20) / s; qy = (m12 + m21) / s; qz = 0.25 * s;
+    }
+    const l = Math.hypot(qx, qy, qz, qw) || 1;
+    return [qx / l, qy / l, qz / l, qw / l];
+  }
+  function quatToBasis(q) {
+    const x = q[0], y = q[1], z = q[2], w = q[3];
+    const xx = x * x, yy = y * y, zz = z * z;
+    const xy = x * y, xz = x * z, yz = y * z;
+    const wx = w * x, wy = w * y, wz = w * z;
+    return [
+      [1 - 2 * (yy + zz), 2 * (xy + wz),     2 * (xz - wy)],
+      [2 * (xy - wz),     1 - 2 * (xx + zz), 2 * (yz + wx)],
+      [2 * (xz + wy),     2 * (yz - wx),     1 - 2 * (xx + yy)],
+    ];
+  }
+  function quatSlerp(qa, qb, t) {
+    let bx = qb[0], by = qb[1], bz = qb[2], bw = qb[3];
+    let dot = qa[0] * bx + qa[1] * by + qa[2] * bz + qa[3] * bw;
+    if (dot < 0) { dot = -dot; bx = -bx; by = -by; bz = -bz; bw = -bw; }
+    let s0, s1;
+    if (dot > 0.9995) {
+      s0 = 1 - t; s1 = t;
+    } else {
+      const th = Math.acos(clamp(dot, -1, 1));
+      const invS = 1 / Math.sin(th);
+      s0 = Math.sin((1 - t) * th) * invS;
+      s1 = Math.sin(t * th) * invS;
+    }
+    const rx = qa[0] * s0 + bx * s1;
+    const ry = qa[1] * s0 + by * s1;
+    const rz = qa[2] * s0 + bz * s1;
+    const rw = qa[3] * s0 + bw * s1;
+    const l = Math.hypot(rx, ry, rz, rw) || 1;
+    return [rx / l, ry / l, rz / l, rw / l];
+  }
+  function slerpBasis(A, B, t) {
+    return quatToBasis(quatSlerp(basisToQuat(A), basisToQuat(B), t));
+  }
+  // 无奇点四元数 Swing-Twist 分解：精确提取手掌相对前臂基 F 绕前臂纵轴 fY 的纯旋前/旋后扭转角（任意 90° 弯腕零奇点！）
+  function twistAroundLocalY(F, P) {
+    const fX = F[0], fY = F[1], fZ = F[2];
+    const pX = P[0], pY = P[1], pZ = P[2];
+    const rel = [
+      [vDot(fX, pX), vDot(fY, pX), vDot(fZ, pX)],
+      [vDot(fX, pY), vDot(fY, pY), vDot(fZ, pY)],
+      [vDot(fX, pZ), vDot(fY, pZ), vDot(fZ, pZ)],
+    ];
+    const q = basisToQuat(rel);
+    return Math.hypot(q[1], q[3]) > 1e-4 ? (2 * Math.atan2(q[1], q[3])) : 0;
+  }
+
+  // One-Euro 速度自适应滤波器：静止时强滤噪零抖动，快速挥手/拍手时自动抬高截止频率零拖影
+  function oneEuroAlpha(cutoff, dt) {
+    const tau = 1 / (TAU * Math.max(1e-3, cutoff));
+    return 1 / (1 + tau / Math.max(1e-4, dt));
+  }
+  function mkEuro(minCutoff, beta, dCutoff = 1.0) {
+    return { x: 0, dx: 0, init: false, minCutoff, beta, dCutoff };
+  }
+  function resetEuro(f) { f.init = false; f.dx = 0; }
+  function stepEuro(f, val, dt, snap) {
+    if (snap || !f.init || dt <= 1e-5) {
+      f.x = val; f.dx = 0; f.init = true; return val;
+    }
+    const dRaw = (val - f.x) / Math.max(1e-4, dt);
+    f.dx = lerp(f.dx, dRaw, oneEuroAlpha(f.dCutoff, dt));
+    const cutoff = f.minCutoff + f.beta * Math.abs(f.dx);
+    f.x = lerp(f.x, val, oneEuroAlpha(cutoff, dt));
+    return f.x;
   }
   // 将向量 a 对齐到向量 b 的局部正交基（保持参考法向 refZ 稳定）
   function basisAlongY(yDir, refZ) {
@@ -856,7 +942,12 @@ export async function setupHand3D(env) {
     const mkF = () => ({
       thumb: [0, 0, 0, 0], index: [0, 0, 0, 0], middle: [0, 0, 0, 0], ring: [0, 0, 0, 0], pinky: [0, 0, 0, 0],
     });
-    const restBasis = [[1, 0, 0], [0, -1, 0], [0, 0, 1]]; // 模型空间：+X右，-Y上（手指朝上），+Z掌心朝观众！
+    const restBasis = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]; // 标准右手 3D (+X右, +Y上, +Z掌心朝观众, det=+1)
+    const mkEuroBank = () => {
+      const f = {};
+      for (const fk of FINGERS) f[fk] = [mkEuro(2.2, 0.014), mkEuro(2.2, 0.014), mkEuro(2.2, 0.014), mkEuro(1.8, 0.010)];
+      return { wx: mkEuro(1.8, 0.008), wy: mkEuro(1.8, 0.008), wz: mkEuro(1.2, 0.005), f };
+    };
 
     S[side] = {
       side, sgn, sc, sh, el, wr, L1, L2, unitScale,
@@ -864,18 +955,22 @@ export async function setupHand3D(env) {
       active: 0, targetActive: 0,
       wx: wr[0], wy: wr[1], wz: 120,
       twx: wr[0], twy: wr[1], twz: 120,
-      // 3D 手掌朝向基 [X_right, Y_fingerUp, Z_palmFront]（模型空间，+Y向下，所以手指朝上 = [0,-1,0]！）
+      // 3D 手掌朝向基 [X_right, Y_fingerUp, Z_palmFront]（标准右手 3D 坐标）
       basis: restBasis.map((v) => v.slice()),
       tBasis: restBasis.map((v) => v.slice()),
       fCur: mkF(),
       fTgt: mkF(),
       face: 'palm',
       hasCam: false,
+      inCamTrack: false,
       lastSeenMs: -1e9,
       lastCamXY: null,
+      prevCamZ: null,
+      flipStreak: 0,
       lastTwist: 0,
       hasTwist: false,
       zRatioSmooth: 1.0,
+      euro: mkEuroBank(),
       // 3D 短袖二阶弹簧布料物理状态（惯性甩动 + 抬臂回缩 + 胶囊端点）
       clothPos: [0, 0, 0],
       clothVel: [0, 0, 0],
@@ -884,9 +979,10 @@ export async function setupHand3D(env) {
       sh3Cur: [sh[0], -sh[1], -55],
       el3Cur: [el[0], -el[1], -35],
       wr3Cur: [wr[0], -wr[1], -15],
-      // GPU 蒙皮矩阵缓冲（19 * 16 floats）+ 3D 短袖肩锚点矩阵
+      // GPU 蒙皮矩阵缓冲（19 * 16 floats）+ 3D 短袖肩锚点矩阵 & 不随皮肤自转的短袖上臂矩阵
       boneMats: new Float32Array(NBONES * 16),
       anchorMat: new Float32Array(16),
+      sleeveUpperMat: new Float32Array(16),
       shNow: [sh[0], sh[1]],
       // 联动 2D 短袖/马甲肩部微联动的实时跟随姿态（由 3D 上臂 shoulder->elbow 向量驱动，待机时平滑归零）
       sleeve: { active: 0, px: slPiv[0], py: slPiv[1], ux: uxRest, uy: uyRest, angle: 0, liftOut: 0, foreScale: 1, wideScale: 1, tuckX: 0, tuckY: 0 },
@@ -999,21 +1095,61 @@ export async function setupHand3D(env) {
   };
 
   let lastMirrorState = !!ST.mirror;
+  let lastParsedSeq = -1;
+  let cachedCamOut = { R: null, L: null };
+  function resetSideTrack(st) {
+    if (!st) return;
+    st.lastSeenMs = -1e9;
+    st.lastMoveMs = -1e9;
+    st.lastCamXY = null;
+    st.lastCamVel = [0, 0];
+    st.prevCamZ = null;
+    st.flipStreak = 0;
+    st.hasTwist = false;
+    st.lastTwist = 0;
+    st.rawTwist = 0;
+    st.zRatioSmooth = 1.0;
+    st.inCamTrack = false;
+    if (st.euro) {
+      resetEuro(st.euro.wx); resetEuro(st.euro.wy); resetEuro(st.euro.wz);
+      for (const fk of FINGERS) for (let j = 0; j < 4; j++) resetEuro(st.euro.f[fk][j]);
+    }
+  }
 
   function parseMediaPipe3D(timeMs) {
-    const lms2d = ST.handsSim || (ST.mode === 'camera' && ST.track && ST.track.hand ? ST.hands : null);
-    const lms3d = ST.handWorldSim || (ST.mode === 'camera' && ST.track && ST.track.hand ? ST.handWorld : null);
-    const hds = ST.handednessesSim || (ST.mode === 'camera' && ST.track && ST.track.hand ? ST.handednesses : null);
-    const out = { R: null, L: null };
+    const isSim = !!ST.handsSim;
+    const camTrackOn = !!(isSim || (ST.mode === 'camera' && ST.track && ST.track.hand));
     const mirror = !!ST.mirror;
     if (mirror !== lastMirrorState) {
       lastMirrorState = mirror;
-      for (const s of SIDES) { if (S[s]) { S[s].lastSeenMs = -1e9; S[s].lastCamXY = null; } }
+      lastParsedSeq = -1;
+      for (const s of SIDES) resetSideTrack(S[s]);
     }
-    if (!lms2d || !lms2d.length) return out;
+    if (!camTrackOn) {
+      lastParsedSeq = -1;
+      cachedCamOut = { R: null, L: null };
+      return cachedCamOut;
+    }
+    const seq = typeof ST.handFrameSeq === 'number' ? ST.handFrameSeq : -1;
+    // 真实摄像头通常 30fps 而渲染 60fps：同一帧只解析一次，避免重复滤波与无意义算力消耗（模拟测试 handsSim 始终实时解析）
+    if (!isSim && seq >= 0 && seq === lastParsedSeq) {
+      return cachedCamOut;
+    }
+    lastParsedSeq = seq;
+
+    const lms2d = ST.handsSim || ST.hands;
+    const lms3d = ST.handWorldSim || ST.handWorld;
+    const hds = ST.handednessesSim || ST.handednesses;
+    const out = { R: null, L: null };
+    if (!lms2d || !lms2d.length) {
+      cachedCamOut = out;
+      return out;
+    }
 
     const rawFaceX = typeof ST.faceCenterX === 'number' ? ST.faceCenterX : 0.5;
     const fcx = mirror ? (1 - rawFaceX) : rawFaceX;
+    const fcyBase = clamp((typeof ST.faceCenterY === 'number' ? ST.faceCenterY : 0.40) + 0.22, 0.46, 0.70);
+    const camAsp = typeof ST.camAspect === 'number' && ST.camAspect > 0.3 ? ST.camAspect : (4 / 3);
     const entries = [];
     for (let i = 0; i < lms2d.length; i++) {
       const lm2 = lms2d[i];
@@ -1035,49 +1171,100 @@ export async function setupHand3D(env) {
       entries.push({ lm2, lmW, sx, sy, side, score });
     }
     const nowMs = typeof timeMs === 'number' ? timeMs : (ST.frameT || performance.now());
+    const rRecent = !!(S.R && (nowMs - S.R.lastSeenMs) < 420 && S.R.lastCamXY);
+    const lRecent = !!(S.L && (nowMs - S.L.lastSeenMs) < 420 && S.L.lastCamXY);
+    const predXY = (st) => {
+      if (!st || !st.lastCamXY) return null;
+      const dtS = clamp((nowMs - st.lastSeenMs) / 1000, 0.016, 0.12);
+      const v = st.lastCamVel || [0, 0]; // 单位：screen-units / sec
+      return [st.lastCamXY[0] + clamp(v[0] * dtS, -0.10, 0.10), st.lastCamXY[1] + clamp(v[1] * dtS, -0.10, 0.10)];
+    };
+    const pR = rRecent ? predXY(S.R) : null;
+    const pL = lRecent ? predXY(S.L) : null;
+
     if (entries.length === 1) {
       const e = entries[0];
       const posSide = e.sx < fcx ? 'R' : 'L';
-      const rRecent = !!(S.R && (nowMs - S.R.lastSeenMs) < 360 && S.R.lastCamXY);
-      const lRecent = !!(S.L && (nowMs - S.L.lastSeenMs) < 360 && S.L.lastCamXY);
-      const dR = rRecent ? Math.hypot(e.sx - S.R.lastCamXY[0], e.sy - S.R.lastCamXY[1]) : 99;
-      const dL = lRecent ? Math.hypot(e.sx - S.L.lastCamXY[0], e.sy - S.L.lastCamXY[1]) : 99;
+      const dR = pR ? Math.hypot(e.sx - pR[0], e.sy - pR[1]) : 99;
+      const dL = pL ? Math.hypot(e.sx - pL[0], e.sy - pL[1]) : 99;
       let s = e.side || posSide;
-      // 连续帧近邻防抖：原地 360° 翻掌/握拳/露手背或双手收起一只时锁定当前追踪臂，杜绝 MediaPipe 单帧误判跳到对侧！
-      if (rRecent && dR < 0.24 && (!lRecent || (dR < 0.18 && dL > 0.26))) {
+      // 连续帧近邻防抖：双手贴近时短暂掉成 1 只手，严格归属给最近轨迹的那只手，绝不瞬跳互换！
+      if (rRecent && lRecent) {
+        const tiePen = 0.016 * sstep(0.65, 0.94, e.score);
+        const cR = dR + (e.side === 'L' ? tiePen : 0);
+        const cL = dL + (e.side === 'R' ? tiePen : 0);
+        s = cR <= cL ? 'R' : 'L';
+      } else if (rRecent && dR < 0.26) {
         s = 'R';
-      } else if (lRecent && dL < 0.24 && (!rRecent || (dL < 0.18 && dR > 0.26))) {
+      } else if (lRecent && dL < 0.26) {
         s = 'L';
       } else if (!e.side || (e.score < 0.88 && Math.abs(e.sx - fcx) > 0.08)) {
         s = posSide;
       }
       if (S[s]) out[s] = e;
     } else if (entries.length >= 2) {
-      entries.sort((a, b) => a.sx - b.sx);
-      const leftE = entries[0], rightE = entries[entries.length - 1];
-      const bothCrossHigh = leftE.side === 'L' && rightE.side === 'R' && leftE.score > 0.94 && rightE.score > 0.94;
-      if (bothCrossHigh) {
-        if (S.L) out.L = leftE;
-        if (S.R) out.R = rightE;
+      // 双手全局最优 2x2 轨迹匹配（时序连续性 + 速度预测 + 左右手置信度 + 首次出现空间先验）：
+      // 双手合十、拍手、比心甚至交错擦肩而过都不会触发左右臂互换鬼畜！
+      const e0 = entries[0], e1 = entries[1];
+      const pairCost = (candR, candL) => {
+        let c = 0;
+        if (pR) c += 6.5 * Math.hypot(candR.sx - pR[0], candR.sy - pR[1]);
+        if (pL) c += 6.5 * Math.hypot(candL.sx - pL[0], candL.sy - pL[1]);
+        // 双手靠拢交叉时 MediaPipe 容易给出 0.6~0.85 低置信度误判标签：仅在较高置信度时施加明显权重，不覆盖连续轨迹
+        const wR = 0.55 * sstep(0.65, 0.94, candR.score);
+        const wL = 0.55 * sstep(0.65, 0.94, candL.score);
+        if (candR.side && candR.side !== 'R') c += wR;
+        if (candL.side && candL.side !== 'L') c += wL;
+        if (!pR && !pL && candR.sx > candL.sx) c += 0.25;
+        return c;
+      };
+      if (pairCost(e0, e1) <= pairCost(e1, e0)) {
+        if (S.R) out.R = e0;
+        if (S.L) out.L = e1;
       } else {
-        if (S.R) out.R = leftE;
-        if (S.L) out.L = rightE;
+        if (S.R) out.R = e1;
+        if (S.L) out.L = e0;
       }
     }
+
+    const midX = (S.R && S.L) ? 0.5 * (S.R.sh[0] + S.L.sh[0]) : (S.R ? S.R.sh[0] : (S.L ? S.L.sh[0] : 1500));
 
     for (const side of SIDES) {
       const e = out[side];
       if (!e) continue;
+      const st = S[side];
       const lmW = e.lmW;
       // 转换到标准右手 3D 世界坐标（+X 屏幕右, +Y 屏幕上, +Z 朝向观众）
       const P = (i) => [mirror ? -lmW[i].x : lmW[i].x, -lmW[i].y, -(lmW[i].z || 0)];
 
-      // 1) 真 3D 手掌朝向基 [X, Y, Z]
+      // 1) 真 3D 手掌朝向基 [X, Y, Z] + 侧掌单帧 180° 误翻面保护
       const p0 = P(0), p5 = P(5), p9 = P(9), p17 = P(17);
       const yAxis = vNorm(vSub(p9, p0));
       // 网格 R 手：pinky(17) -> index(5) 为 +X；L 手镜像后 pinky(17) -> index(5) 为 -X（index 在左、pinky 在右）
       const xRaw = side === 'R' ? vSub(p5, p17) : vSub(p17, p5);
-      const [X, Y, Z] = orthoBasis(xRaw, yAxis);
+      let [X, Y, Z] = orthoBasis(xRaw, yAxis);
+
+      if (!isSim && st.prevCamZ && (nowMs - st.lastSeenMs) < 300) {
+        const dotZ = vDot(st.prevCamZ, Z);
+        const w2D = Math.hypot((e.lm2[5].x - e.lm2[17].x) * camAsp, e.lm2[5].y - e.lm2[17].y);
+        const len2D = Math.max(1e-4, Math.hypot((e.lm2[9].x - e.lm2[0].x) * camAsp, e.lm2[9].y - e.lm2[0].y));
+        if (dotZ < -0.50 && w2D < len2D * 0.44) {
+          st.flipStreak = (st.flipStreak || 0) + 1;
+          if (st.flipStreak < 2) {
+            // 侧掌边缘单帧深度符号抖动：暂保持上一帧法线朝向，防瞬间 180° 甩腕鬼畜
+            const zKeep = vNorm(vSub(st.prevCamZ, vScale(Y, vDot(st.prevCamZ, Y))));
+            const xKeep = vNorm(vCross(Y, zKeep));
+            X = xKeep; Z = vNorm(vCross(X, Y));
+          } else {
+            st.flipStreak = 0;
+          }
+        } else {
+          st.flipStreak = 0;
+        }
+      } else {
+        st.flipStreak = 0;
+      }
+      st.prevCamZ = Z.slice();
 
       // 将任意 3D 向量投影到手掌局部坐标（其中 +y 沿中指向上，+z 朝向掌心，+x 为 R 手大拇指侧）
       const toLocal = (v) => {
@@ -1090,6 +1277,7 @@ export async function setupHand3D(env) {
       // 2) 解析 5 根手指全部 15 个真实 3D 关节角度（补足正面视角弯指深度 + 解除弯指横向并拢压制）
       const f = {};
       const restFan = { index: 5, middle: 0, ring: -5, pinky: -11 };
+      let deepCurled = 0;
       for (const fk of ['index', 'middle', 'ring', 'pinky']) {
         const [i0, i1, i2, i3] = MP_FINGERS[fk];
         const v1 = vNorm(vSub(P(i1), P(i0)));
@@ -1102,6 +1290,7 @@ export async function setupHand3D(env) {
         // PIP / DIP 真实 3D 夹角（适度补偿 MediaPipe 单目深度低估）
         const pipFlex = clamp(Math.acos(clamp(vDot(v1, v2), -1, 1)) / DEG * 1.16, 0, 118);
         const dipFlex = clamp(Math.acos(clamp(vDot(v2, v3v), -1, 1)) / DEG * 1.14, 0, 96);
+        if (pipFlex > 82 && dipFlex > 50) deepCurled++;
         f[fk] = [mcpFlex, pipFlex, dipFlex, mcpSplay * (1 - clamp(mcpFlex / 120, 0, 0.35))];
       }
       // 拇指（1->2->3->4）：CMC 真实对掌 + 掌面抬升角（修正外展符号）+ MCP/IP 屈曲
@@ -1120,32 +1309,34 @@ export async function setupHand3D(env) {
       f.thumb = [thOpp, thMcp, thIp, thSplay];
 
       // 2.5) 真 3D 指尖捏合距离闭环（Pinch Contact IK）：
-      // 直接从 MediaPipe 3D 坐标测大拇指尖 P(4) 到四指指尖（及食指指腹/侧节，支持单手比心）的归一化距离，
-      // 捏合靠近时在 3D 网格真实几何上平滑闭环，使两片指腹严丝合缝贴合、松开时零干扰！
+      // 加入握拳/深蜷指自动门控 + 食指末节连续投影（消除握拳时被误拽成怪异手型以及临界点阶跃抽搐！）
       const palmLen = Math.max(1e-4, vLen(vSub(p9, p0)));
       const p4 = P(4);
       const pinchW = {};
       const padTs = {};
       const tipIds = { index: 8, middle: 12, ring: 16, pinky: 20 };
+      const fistSuppress = deepCurled >= 3 ? 0.12 : 1.0;
       for (const fk of ['index', 'middle', 'ring', 'pinky']) {
         const ti = tipIds[fk];
         const dTip = vLen(vSub(p4, P(ti))) / palmLen;
         let dMin = dTip;
         let padT = 0.84;
         if (fk === 'index') {
-          // 兼容单手比心/侧捏：若大拇指贴近食指 DIP(7) 或末节中段，动态将贴合点沿末节平滑下移
+          // 连续投影到食指末节 P(7)->P(8)，兼容单手比心/侧捏且零跳变！
           const p7 = P(7), p8 = P(8);
-          const dDip = vLen(vSub(p4, p7)) / palmLen;
-          const dMid = vLen(vSub(p4, vLerp(p7, p8, 0.5))) / palmLen;
-          if (dDip + 0.03 < dTip && dDip < dMid) {
-            dMin = dDip;
-            padT = 0.36;
-          } else if (dMid + 0.02 < dTip) {
-            dMin = dMid;
-            padT = 0.58;
+          const seg = vSub(p8, p7);
+          const segL2 = Math.max(1e-6, vDot(seg, seg));
+          const proj = clamp(vDot(vSub(p4, p7), seg) / segL2, 0, 1);
+          const closest = vAdd(p7, vScale(seg, proj));
+          const dSeg = vLen(vSub(p4, closest)) / palmLen;
+          if (dSeg < dTip) {
+            dMin = dSeg;
+            padT = lerp(0.38, 0.84, sstep(0.12, 0.88, proj));
           }
         }
-        const w = 1 - sstep(0.18, 0.44, dMin);
+        // 深蜷握拳的指头自动退出捏合 IK，防止拇指贴在拳头外面时把整根手指拽歪
+        const fingerCurlGate = 1 - sstep(80, 98, f[fk][1]) * sstep(52, 72, f[fk][2]);
+        const w = (1 - sstep(0.18, 0.44, dMin)) * fingerCurlGate * fistSuppress;
         if (w > 0.015) {
           pinchW[fk] = w;
           padTs[fk] = padT;
@@ -1153,16 +1344,25 @@ export async function setupHand3D(env) {
       }
       solvePinchIK(f, pinchW, padTs);
 
-      // 3) 摄像头腕部位置 -> 模型空间 3D 坐标 + 真实单目 Z 轴纵深测距 + 平衡档生理工作区软限位
-      const st = S[side];
+      // 2.6) 圆润手指相邻指防交叉侧摆保护（仅对非捏合的伸直手指生效，不干扰狐狸手/多指捏合的合理并拢！）
+      const adjPairs = [['index', 'middle', 4], ['middle', 'ring', 4], ['ring', 'pinky', 5]];
+      for (const [fa, fb, tol] of adjPairs) {
+        if (!pinchW[fa] && !pinchW[fb] && f[fa][0] < 36 && f[fb][0] < 36 && f[fa][1] < 60 && f[fb][1] < 60) {
+          if (f[fa][3] < f[fb][3] - tol) {
+            const avg = 0.5 * (f[fa][3] + f[fb][3]);
+            f[fa][3] = avg + tol * 0.4;
+            f[fb][3] = avg - tol * 0.4;
+          }
+        }
+      }
+
+      // 3) 双手共享世界坐标系映射（以人脸中线 fcx -> 模型胸口中线 midX 为统一锚点，双手可在胸前真正合十/鼓掌/比心！）
       const reach = st.L1 + st.L2;
-      const camCX = side === 'R' ? 0.30 : 0.70;
-      const camCY = 0.60;
-      const rawX0 = st.sh[0] + st.sgn * reach * 0.14 + (e.sx - camCX) * reach * 1.40;
-      const rawY0 = st.sh[1] + reach * 0.08 + (e.sy - camCY) * reach * 1.48;
-      // dxOut: + 为远离躯干外展，- 为向胸前/脸前内收
+      const rawX0 = midX + (e.sx - fcx) * reach * 1.68;
+      const rawY0 = st.sh[1] + reach * 0.08 + (e.sy - fcyBase) * reach * 1.48;
+      // dxOut: + 为远离躯干外展，- 为向胸前/中线及对侧内收（放宽内收至 -0.46*reach，中线内 1:1 零推开！）
       const dxOut0 = (rawX0 - st.sh[0]) * st.sgn;
-      const dxOut = softClamp(dxOut0, -reach * 0.36, reach * 0.72, -reach * 0.20, reach * 0.52);
+      const dxOut = softClamp(dxOut0, -reach * 0.46, reach * 0.72, -reach * 0.32, reach * 0.52);
       const dy = softClamp(rawY0 - st.sh[1], -reach * 0.48, reach * 0.88, -reach * 0.30, reach * 0.70);
       const rawX = st.sh[0] + st.sgn * dxOut;
       const rawY = st.sh[1] + dy;
@@ -1170,7 +1370,6 @@ export async function setupHand3D(env) {
       // 真实单目深度测距（彻底替代永远≈0 的 lm2[0].z！）：
       // 用手掌 4 个刚性骨点 (0, 5, 9, 17) 的「2D 屏幕投影 RMS ÷ 3D 米制投影 RMS」求视尺度 appScale = f_y / Z_hand，
       // 再与人脸参考尺度 faceRef = f_y * 0.165m / Z_face 作比 -> zRatio = Z_face / Z_hand（完全消去镜头焦距与翻掌倾斜影响！）
-      const camAsp = typeof ST.camAspect === 'number' && ST.camAspect > 0.3 ? ST.camAspect : (4 / 3);
       const palmIds = [0, 5, 9, 17];
       let cx2 = 0, cy2 = 0, cx3 = 0, cy3 = 0;
       for (let k = 0; k < 4; k++) {
@@ -1194,16 +1393,43 @@ export async function setupHand3D(env) {
       const faceRef = typeof ST.faceScale === 'number' && ST.faceScale > 0.06 ? ST.faceScale : 0.27;
       // 物理比例：人脸高度/宽度加权均值约 0.165m；手与脸同平面时 zRatio ≈ 1.0，伸向镜头时升至 1.5~2.3，退回身侧降至 0.7~0.85
       const zRatioRaw = clamp((appScale * 0.165) / faceRef, 0.55, 2.60);
-      st.zRatioSmooth = lerp(st.zRatioSmooth, zRatioRaw, 0.32);
+      st.zRatioSmooth = lerp(st.zRatioSmooth, zRatioRaw, isSim ? 0.32 : 0.26);
       const zFromScale = softClamp(230 + (st.zRatioSmooth - 1.0) * 760, 75, 1020, 115, 840);
-      // 跨胸靠近身体中线或抬手在肩前时保障最小前伸深度，杜绝前臂插进短袖或马甲里
-      const inChest = sstep(-reach * 0.06, -reach * 0.30, dxOut);
+      // 跨胸靠近中线或抬手在肩前时保障最小前伸深度，杜绝前臂插进短袖或马甲里（胸口合十区保持舒适 ~245px，极限深跨胸推至 360px）
+      const inChest = sstep(-reach * 0.14, -reach * 0.36, dxOut);
       const nearSh = (1 - sstep(0.05 * reach, 0.38 * reach, Math.abs(dxOut))) * (1 - sstep(0.0, 0.45 * reach, dy));
       const minZ = Math.max(lerp(65, 360, inChest), 145 * nearSh);
       const rawZ = Math.max(minZ, zFromScale);
 
       out[side] = { wx: rawX, wy: rawY, wz: rawZ, sx: e.sx, sy: e.sy, zRatio: st.zRatioSmooth, basis: [X, Y, Z], f };
     }
+
+    // 4) 双手近距离 3D 互动协调：
+    //    双手在画面中靠拢且单目深度相近时，柔和拉齐 Z 平面（消除单目测距误差导致的“手在眼前却隔空错层”）
+    //    并施加极轻掌心核心防重叠垫距，让拍手、合十、双手比心真实贴合不穿模发虚！
+    if (out.R && out.L) {
+      const dCam = Math.hypot(out.R.sx - out.L.sx, out.R.sy - out.L.sy);
+      const dzRatio = Math.abs(out.R.zRatio - out.L.zRatio);
+      if (dCam < 0.24 && dzRatio < 0.38) {
+        const kSync = (1 - sstep(0.05, 0.24, dCam)) * (1 - sstep(0.16, 0.38, dzRatio)) * 0.65;
+        const zAvg = 0.5 * (out.R.wz + out.L.wz);
+        out.R.wz = lerp(out.R.wz, zAvg, kSync);
+        out.L.wz = lerp(out.L.wz, zAvg, kSync);
+      }
+      const dx3 = out.L.wx - out.R.wx, dy3 = out.L.wy - out.R.wy, dz3 = out.L.wz - out.R.wz;
+      const d3 = Math.hypot(dx3, dy3, dz3);
+      const minWristSep = 0.42 * (S.R ? S.R.unitScale : 178);
+      if (d3 < minWristSep) {
+        const push = 0.5 * (minWristSep - d3);
+        const nx = d3 > 1e-3 ? dx3 / d3 : 1;
+        const ny = d3 > 1e-3 ? dy3 / d3 : 0;
+        const nz = d3 > 1e-3 ? dz3 / d3 : 0;
+        out.R.wx -= nx * push; out.R.wy -= ny * push; out.R.wz -= nz * push;
+        out.L.wx += nx * push; out.L.wy += ny * push; out.L.wz += nz * push;
+      }
+    }
+
+    cachedCamOut = out;
     return out;
   }
 
@@ -1242,20 +1468,22 @@ export async function setupHand3D(env) {
 
     const cosA = clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1);
     const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
-    // 真实人手肘极向量：向身体外侧（sgn * X）+ 向下（-Y）+ 略向后（-Z）；跨胸时加大外展极向，确保手肘与短袖口稳稳留在马甲胸袋外侧！
-    const wrInChest = sstep(- (L1 + L2) * 0.02, - (L1 + L2) * 0.28, (wr3[0] - sh3[0]) * st.sgn);
-    const poleRaw = [st.sgn * lerp(0.62, 1.18, wrInChest), -1.0, lerp(-0.58, -0.35, wrInChest)];
+    // 真实人手肘极向量：向身体外侧（sgn * X）+ 向下（-Y）+ 略向后（-Z）；胸前合拢/跨胸时加大外展极向，既让双手在中线自然相碰，又让手肘与短袖口稳稳避开马甲星袋！
+    const wrInChest = sstep(- (L1 + L2) * 0.02, - (L1 + L2) * 0.32, (wr3[0] - sh3[0]) * st.sgn);
+    const poleRaw = [st.sgn * lerp(0.62, 1.38, wrInChest), -0.94, lerp(-0.56, -0.22, wrInChest)];
     let pole = vSub(poleRaw, vScale(dir, vDot(poleRaw, dir)));
     if (vLen(pole) < 1e-4) pole = [st.sgn, 0, -1];
     pole = vNorm(pole);
 
     let el3 = vAdd(sh3, vAdd(vScale(dir, L1 * cosA), vScale(pole, L1 * sinA)));
 
-    // 1.5) 上臂肩关节软限位：防止极高举手扯离马甲肩缝，并防止跨胸时手肘内收撞进马甲胸袋后方（严格保持前臂定长 L2）
+    // 1.5) 上臂肩关节软限位：防止极高举手扯离马甲肩缝，贴身时防止肘内收撞马甲星袋；
+    //      当双手明显前伸到胸前互动（wr3.z > 150）时柔和放宽内收下限，绝不把正在合十/比心的双手反向推开！
     let upperY = vNorm(vSub(el3, sh3));
     const uOut0 = upperY[0] * st.sgn;
     const uUp0 = upperY[1];
-    const uOut = softClamp(uOut0, 0.27, 1.0, 0.36, 1.0);
+    const uOutMin = lerp(0.25, 0.06, wrInChest * sstep(140, 300, wr3[2]));
+    const uOut = softClamp(uOut0, uOutMin, 1.0, uOutMin + 0.09, 1.0);
     const uUp = softClamp(uUp0, -1.0, 0.34, -1.0, 0.18);
     if (Math.abs(uOut - uOut0) > 1e-4 || Math.abs(uUp - uUp0) > 1e-4) {
       const rem2 = Math.max(0.02, 1 - uOut * uOut - uUp * uUp);
@@ -1312,74 +1540,85 @@ export async function setupHand3D(env) {
       sl.tuckY = hiLift * 52;
     }
 
-    // 3D 短袖肩锚点矩阵：肩口最内圈仅跟随上臂 24% 抬幅，牢牢缝在马甲袖窿内，绝不顶出马甲肩线！
+    // 3D 短袖肩锚点矩阵 + 不随上臂皮肤自转的短袖上臂矩阵（确保左侧蓝袋与右侧织标始终朝外不乱转！）
     if (progSleeve) {
+      const bp0 = BIND_POS[st.side][0];
       const restY3 = vNorm([st.uxRest, -st.uyRest, -0.05]);
       const ancY = vNorm(vLerp(restY3, upperY, 0.24));
       const [aX, aY, aZ] = basisAlongY(ancY, [0, 0, 1]);
       m4Basis(aX, aY, aZ, sh3, sc, TMP_A);
-      const bp0 = BIND_POS[st.side][0];
       const G = TMP_A;
       for (let k = 0; k < 12; k++) st.anchorMat[k] = G[k];
       st.anchorMat[12] = G[12] - (G[0] * bp0[0] + G[4] * bp0[1] + G[8]  * bp0[2]);
       st.anchorMat[13] = G[13] - (G[1] * bp0[0] + G[5] * bp0[1] + G[9]  * bp0[2]);
       st.anchorMat[14] = G[14] - (G[2] * bp0[0] + G[6] * bp0[1] + G[10] * bp0[2]);
       st.anchorMat[15] = 1;
+
+      const [suX, suY, suZ] = basisAlongY(upperY, [0, 0, 1]);
+      m4Basis(suX, suY, suZ, sh3, sc, TMP_A);
+      for (let k = 0; k < 12; k++) st.sleeveUpperMat[k] = G[k];
+      st.sleeveUpperMat[12] = G[12] - (G[0] * bp0[0] + G[4] * bp0[1] + G[8]  * bp0[2]);
+      st.sleeveUpperMat[13] = G[13] - (G[1] * bp0[0] + G[5] * bp0[1] + G[9]  * bp0[2]);
+      st.sleeveUpperMat[14] = G[14] - (G[2] * bp0[0] + G[6] * bp0[1] + G[10] * bp0[2]);
+      st.sleeveUpperMat[15] = 1;
     }
 
-    // 上臂基：Y 沿肩->肘，Z 朝向前方/外侧
-    const [uX, uY, uZ] = basisAlongY(upperY, [0, 0, 1]);
+    // 无奇点前臂基准坐标系：直接以前向 +Z（前臂直指镜头时平滑过渡到 -pole）构造 [fX, fY, fZ]，
+    // 彻底绕开近 180° 折肘时 cross(upperY, foreY) 的反向共线奇点，掌心朝前/交叉双臂时基准扭转 ≈ 0°！
+    const fwdAmt = sstep(0.76, 0.98, Math.abs(foreY[2]));
+    const fRefZ = vNorm(vLerp([0, 0, 1], vScale(pole, -1), fwdAmt));
+    const [fX, fY, fZ] = basisAlongY(foreY, fRefZ);
 
-    // 精确平行输运（Parallel Transport）：沿垂直于 upperY 与 foreY 的真实肘铰链轴旋转上臂基 -> 零扭转前臂基 [fX0, fY, fZ0]！
-    const bendCos = clamp(vDot(uY, foreY), -1, 1);
-    const bendAng = Math.acos(bendCos);
-    let fX0 = uX, fZ0 = uZ;
-    if (bendAng > 1e-4) {
-      let hinge = vCross(uY, foreY);
-      const hl = vLen(hinge);
-      if (hl > 1e-4) {
-        hinge = vScale(hinge, 1 / hl);
-        fX0 = rotVecAxis(uX, hinge, bendAng);
-        fZ0 = rotVecAxis(uZ, hinge, bendAng);
-      } else {
-        // 180° 极端折回时沿真实外展肘轴翻转
-        const hFallback = uX;
-        fX0 = rotVecAxis(uX, hFallback, Math.PI);
-        fZ0 = rotVecAxis(uZ, hFallback, Math.PI);
-      }
+    // 抬手淡入期（act 0→0.65）让手掌从「自然顺着前臂下垂」平滑过渡到目标掌向，
+    // 杜绝刚抬手时前臂朝下、手掌却已 180° 反折朝上引发的 Swing-Twist ±180° 奇点锁死！
+    if (act < 0.70) {
+      const kPose = sstep(0.08, 0.65, act);
+      const bBlend = slerpBasis([fX, fY, fZ], [palmX, palmY, palmZ], kPose);
+      palmX = bBlend[0]; palmY = bBlend[1]; palmZ = bBlend[2];
     }
-    const [fX, fY, fZ] = orthoBasis(fX0, foreY);
 
-    // 计算手掌朝向相对无扭转前臂基沿前臂轴 fY 的旋前/旋后有符号扭转角 twistRad（连续展开防 ±180° 跳变）
-    let pZproj = vSub(palmZ, vScale(fY, vDot(palmZ, fY)));
+    // 无奇点四元数 Swing-Twist 分解提取前臂旋前/旋后扭转角 twistRad：
+    // 仅在手臂已抬起且未反折（dot(fY, palmY) > -0.15）时更新连续展开，彻底杜绝 ±180° 奇点误锁！
     let twistRad = st.hasTwist ? st.lastTwist : 0;
-    if (vLen(pZproj) > 1e-3) {
-      pZproj = vNorm(pZproj);
-      const cosT = clamp(vDot(fZ, pZproj), -1, 1);
-      const sinT = vDot(fY, vCross(fZ, pZproj));
-      twistRad = Math.atan2(sinT, cosT);
+    const alignDot = vDot(fY, palmY);
+    if (act >= 0.25 && alignDot > -0.15) {
+      let rawTw = twistAroundLocalY([fX, fY, fZ], [palmX, palmY, palmZ]);
       if (st.hasTwist) {
-        while (twistRad - st.lastTwist > Math.PI) twistRad -= TAU;
-        while (twistRad - st.lastTwist < -Math.PI) twistRad += TAU;
-        twistRad = clamp(twistRad, -Math.PI * 1.05, Math.PI * 1.05);
+        while (rawTw - st.rawTwist > Math.PI) rawTw -= TAU;
+        while (rawTw - st.rawTwist < -Math.PI) rawTw += TAU;
       }
+      st.rawTwist = rawTw;
+      const twistTgt = softClamp(rawTw, -176 * DEG, 176 * DEG, -155 * DEG, 155 * DEG) * sstep(-0.15, 0.25, alignDot);
+      twistRad = (st.hasTwist && !st._snapFrame)
+        ? st.lastTwist + clamp(twistTgt - st.lastTwist, -18 * DEG, 18 * DEG)
+        : twistTgt;
       st.lastTwist = twistRad;
       st.hasTwist = true;
+    } else {
+      twistRad = 0;
+      st.lastTwist = 0;
+      st.rawTwist = 0;
+      st.hasTwist = false;
     }
 
-    // 手腕生理折弯锥软限位：仅在实时摄像头追踪下防止深度噪点或极端折角把腕关节折断/反折进前臂
-    // （前后屈伸软限 [-72°, +75°]，左右偏摆软限 [-38°, +38°]；自然挥手/比耶/点赞均位于 1:1 舒适区内）
-    if (st.hasCam) {
+    // 手腕生理折弯锥软限位（贴合真人解剖）：
+    // 前后屈伸 [-56°, +64°]，向拇指侧偏（桡偏）软限 18°（舒适区 10°），向小指侧偏（尺偏）软限 24°（舒适区 14°），
+    // 双臂斜跨胸前时手掌自然顺着前臂微倾，彻底消除硬拗 40° 侧折断腕感！
+    if (st.inCamTrack) {
       const [wX, wY, wZ] = orthoBasis(rotVecAxis(fX, fY, twistRad), fY);
       const ly = vDot(palmY, wY);
       const lz = vDot(palmY, wZ);
       const lx = vDot(palmY, wX);
       const pitch0 = Math.atan2(lz, ly);
       const side0 = Math.atan2(lx, Math.hypot(Math.max(0.05, ly), lz));
-      let pitch1 = softClamp(pitch0, -72 * DEG, 75 * DEG, -54 * DEG, 58 * DEG);
-      let side1 = softClamp(side0, -38 * DEG, 38 * DEG, -26 * DEG, 26 * DEG);
+      let pitch1 = softClamp(pitch0, -56 * DEG, 64 * DEG, -42 * DEG, 48 * DEG);
+      const sideLo = (st.side === 'R' ? -24 : -18) * DEG;
+      const sideHi = (st.side === 'R' ?  18 :  24) * DEG;
+      const sideKLo = (st.side === 'R' ? -14 : -10) * DEG;
+      const sideKHi = (st.side === 'R' ?  10 :  14) * DEG;
+      let side1 = softClamp(side0, sideLo, sideHi, sideKLo, sideKHi);
       const comb = Math.hypot(pitch1, side1);
-      if (comb > 74 * DEG) { const k = (74 * DEG) / comb; pitch1 *= k; side1 *= k; }
+      if (comb > 66 * DEG) { const k = (66 * DEG) / comb; pitch1 *= k; side1 *= k; }
       if (Math.abs(pitch1 - pitch0) > 1e-3 || Math.abs(side1 - side0) > 1e-3) {
         const cS = Math.cos(side1), sS = Math.sin(side1);
         const cP = Math.cos(pitch1), sP = Math.sin(pitch1);
@@ -1393,10 +1632,25 @@ export async function setupHand3D(env) {
       }
     }
 
-    // 将总扭转角柔和拆分：肘部 18% -> 前臂中段(bone 18) 58% -> 手腕(palm) 100%（任意相邻骨扭转差 < 75°，零麻花！）
-    const [elX, elY, elZ] = orthoBasis(rotVecAxis(fX, fY, twistRad * 0.18), fY);
-    const [twX, twY, twZ] = orthoBasis(rotVecAxis(fX, fY, twistRad * 0.58), fY);
+    // 符合真实解剖的扭转分配：肘端 32% -> 前臂中段(bone 18) 82% -> 腕部(palm) 100%（扁椭圆形腕关节残余扭转仅 18% <= 32°，永不拧瘪！）
+    const [elX, elY, elZ] = orthoBasis(rotVecAxis(fX, fY, twistRad * 0.32), fY);
+    const [twX, twY, twZ] = orthoBasis(rotVecAxis(fX, fY, twistRad * 0.82), fY);
     const midFore3 = vLerp(el3, wr3, 0.50);
+
+    // 上臂皮肤骨(bone 0)：沿无奇点肘铰链轴从前臂反向无扭转输运（肘关节 0° 扭转、纯铰链折弯，175° 深折肘亦零麻花！）
+    const bendCos = clamp(vDot(upperY, foreY), -1, 1);
+    const bendAng = Math.acos(bendCos);
+    let hinge = vCross(foreY, upperY);
+    const hl = vLen(hinge);
+    if (hl > 0.08) {
+      hinge = vScale(hinge, 1 / hl);
+    } else {
+      const hIk = vCross(dir, pole);
+      hinge = vLen(hIk) > 1e-4 ? vNorm(hIk) : [1, 0, 0];
+    }
+    const [uX, uY, uZ] = bendAng > 1e-4
+      ? orthoBasis(rotVecAxis(elX, hinge, bendAng), upperY)
+      : [elX, upperY, elZ];
 
     // 3) 写入主干 4 骨世界矩阵 G_MATS[0, 1, 18, 2]
     m4Basis(uX, uY, uZ, sh3, sc, G_MATS[0]);
@@ -1489,7 +1743,25 @@ export async function setupHand3D(env) {
       const st = S[side];
       const cd = camData[side];
       if (cd) {
+        if (st.lastCamXY) {
+          const dsx = cd.sx - st.lastCamXY[0], dsy = cd.sy - st.lastCamXY[1];
+          const dtMove = (timeMs - st.lastMoveMs) / 1000;
+          if (Math.hypot(dsx, dsy) > 1e-4 && dtMove > 0.008 && dtMove < 0.25) {
+            st.lastCamVel = [
+              lerp(st.lastCamVel ? st.lastCamVel[0] : 0, clamp(dsx / dtMove, -2.5, 2.5), 0.55),
+              lerp(st.lastCamVel ? st.lastCamVel[1] : 0, clamp(dsy / dtMove, -2.5, 2.5), 0.55),
+            ];
+            st.lastMoveMs = timeMs;
+          } else if (dtMove >= 0.25) {
+            st.lastCamVel = [0, 0];
+            st.lastMoveMs = timeMs;
+          }
+        } else {
+          st.lastCamVel = [0, 0];
+          st.lastMoveMs = timeMs;
+        }
         st.hasCam = true;
+        st.inCamTrack = true;
         st.lastSeenMs = timeMs;
         st.lastCamXY = [cd.sx, cd.sy];
         st.targetActive = 1.0;
@@ -1498,11 +1770,14 @@ export async function setupHand3D(env) {
         for (const fk of FINGERS) {
           for (let j = 0; j < 4; j++) st.fTgt[fk][j] = cd.f[fk][j];
         }
-      } else if (camTrackOn && (timeMs - st.lastSeenMs) < 350) {
+      } else if (camTrackOn && (timeMs - st.lastSeenMs) < 380) {
         st.hasCam = false;
+        st.inCamTrack = true;
         anyHoldLost = true;
       } else if (pr && (UI_ST.presetSide === 'both' || UI_ST.presetSide === side)) {
+        if (st.inCamTrack) resetSideTrack(st);
         st.hasCam = false;
+        st.inCamTrack = false;
         st.targetActive = 1.0;
         const reach = st.L1 + st.L2;
         const sideMul = side === 'R' ? 1 : -1;
@@ -1520,7 +1795,9 @@ export async function setupHand3D(env) {
           for (let j = 0; j < 4; j++) st.fTgt[fk][j] = src[j];
         }
       } else {
+        if (st.inCamTrack) resetSideTrack(st);
         st.hasCam = false;
+        st.inCamTrack = false;
         st.lastCamXY = null;
         st.targetActive = 0.0;
         st.twx = st.wr[0]; st.twy = st.wr[1]; st.twz = 40;
@@ -1529,19 +1806,44 @@ export async function setupHand3D(env) {
       }
 
       const snap = dt <= 1e-5;
-      const kPos = snap ? 1 : 1 - Math.exp(-dt * (st.hasCam ? 18 : 9.5));
-      const kAct = snap ? 1 : 1 - Math.exp(-dt * (st.targetActive > st.active ? 10 : 6.0));
-      const kFin = snap ? 1 : 1 - Math.exp(-dt * (st.hasCam ? 20 : 12));
-
+      const dtSafe = Math.min(0.05, Math.max(1e-4, dt));
+      const kAct = snap ? 1 : 1 - Math.exp(-dtSafe * (st.targetActive > st.active ? 10 : 6.0));
       st.active = lerp(st.active, st.targetActive, kAct);
       if (st.active < 0.002 && st.targetActive === 0) st.active = 0;
-      st.wx = lerp(st.wx, st.twx, kPos);
-      st.wy = lerp(st.wy, st.twy, kPos);
-      st.wz = lerp(st.wz, st.twz, kPos);
-      st.basis = snap ? st.tBasis.map((v) => v.slice()) : lerpBasis(st.basis, st.tBasis, kPos);
-      for (const fk of FINGERS) {
-        for (let j = 0; j < 4; j++) st.fCur[fk][j] = lerp(st.fCur[fk][j], st.fTgt[fk][j], kFin);
+
+      if (st.inCamTrack) {
+        // 摄像头追踪：One-Euro 速度自适应滤波（手停稳零颤抖，快速挥手零拖影）+ 四元数自适应最短弧 Slerp
+        st.wx = stepEuro(st.euro.wx, st.twx, dtSafe, snap);
+        st.wy = stepEuro(st.euro.wy, st.twy, dtSafe, snap);
+        st.wz = stepEuro(st.euro.wz, st.twz, dtSafe, snap);
+        if (snap) {
+          st.basis = st.tBasis.map((v) => v.slice());
+        } else {
+          const qCur = basisToQuat(st.basis);
+          const qTgt = basisToQuat(st.tBasis);
+          const dotQ = clamp(Math.abs(qCur[0] * qTgt[0] + qCur[1] * qTgt[1] + qCur[2] * qTgt[2] + qCur[3] * qTgt[3]), 0, 1);
+          const ang = 2 * Math.acos(dotQ);
+          const rotRate = lerp(7.5, 22.0, sstep(0.05, 0.55, ang));
+          const kRot = 1 - Math.exp(-dtSafe * rotRate);
+          st.basis = quatToBasis(quatSlerp(qCur, qTgt, kRot));
+        }
+        for (const fk of FINGERS) {
+          for (let j = 0; j < 4; j++) {
+            st.fCur[fk][j] = stepEuro(st.euro.f[fk][j], st.fTgt[fk][j], dtSafe, snap);
+          }
+        }
+      } else {
+        const kPos = snap ? 1 : 1 - Math.exp(-dtSafe * 9.5);
+        const kFin = snap ? 1 : 1 - Math.exp(-dtSafe * 12);
+        st.wx = lerp(st.wx, st.twx, kPos);
+        st.wy = lerp(st.wy, st.twy, kPos);
+        st.wz = lerp(st.wz, st.twz, kPos);
+        st.basis = snap ? st.tBasis.map((v) => v.slice()) : slerpBasis(st.basis, st.tBasis, kPos);
+        for (const fk of FINGERS) {
+          for (let j = 0; j < 4; j++) st.fCur[fk][j] = lerp(st.fCur[fk][j], st.fTgt[fk][j], kFin);
+        }
       }
+      st._snapFrame = snap;
       solve3DSkeleton(st);
 
       // 3D 短袖二阶阻尼弹簧布料物理（与头发/围巾一致的柔和惯性甩动 + 轻微呼吸律动）
@@ -1680,7 +1982,7 @@ export async function setupHand3D(env) {
     const bindSleeveSide = (side, st, alpha) => {
       gl.bindVertexArray(SL_VAO[side]);
       gl.uniformMatrix4fv(US.uAnchorMat, false, st.anchorMat);
-      gl.uniformMatrix4fv(US.uUpperMat, false, st.boneMats.subarray(0, 16));
+      gl.uniformMatrix4fv(US.uUpperMat, false, st.sleeveUpperMat);
       gl.uniform3fv(US.uClothSway, st.clothPos);
       gl.uniform1f(US.uGravityDrape, st.unitScale * 0.24 * st.active);
       gl.uniform1f(US.uLiftSlide, st.liftSlide);
@@ -1812,9 +2114,11 @@ export async function setupHand3D(env) {
       ST.handednessesSim = handednesses || null;
       ST.handWorldSim = handsWorld || null;
       if (!hands2d) {
+        lastParsedSeq = -1;
+        cachedCamOut = { R: null, L: null };
         for (const s of SIDES) {
-          S[s].lastSeenMs = -1e9; S[s].lastCamXY = null; S[s].hasTwist = false; S[s].lastTwist = 0;
-          S[s].zRatioSmooth = 1.0; S[s].prevEl3 = null;
+          resetSideTrack(S[s]);
+          S[s].prevEl3 = null;
           S[s].clothPos[0] = S[s].clothPos[1] = S[s].clothPos[2] = 0;
           S[s].clothVel[0] = S[s].clothVel[1] = S[s].clothVel[2] = 0;
         }
