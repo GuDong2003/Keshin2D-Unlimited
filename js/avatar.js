@@ -320,11 +320,18 @@ const { PHYS, PHYS_BY_LAYER, PHYS_SLIDERS, kickWardrobePhys, physPart, stepPhys 
   get idle() { return ST.idle; }, get mouthOpen() { return Math.max(cur.mouthOpen || 0, kmVow.vol || 0); }, get pin() { return pin; },
 });
 wdKickFn = kickWardrobePhys;
+// 表示範囲（PSD 座標）。提前计算 VIEW，供 3D 手部模块共用同一套画布坐标系
+const MV = model.view || {};
+const VIEW = { cx: +(q.get('cx') || MV.cx || 1500), cy: +(q.get('cy') || MV.cy || 1010), half: 1060 / +(q.get('zoom') || MV.zoom || 1) };
+// ---- WebGL2 三渲二 3D 手臂与五指捕捉（model.json の handRig3d。无配置时零开销） は hand3d.js
+const { HAS_HAND_RIG, is2DArmHidden, get2DArmAlpha, stepHands, drawHands3D, handAPI } = await (await import('./hand3d.js?v=' + JS_V)).setupHand3D({
+  DEG, JS_V, ST, TAU, VIEW, bodyT, clamp, gl, lerp, model, prog, q, sstep, view,
+});
 // ---- レイヤーごとの動かし方（目・眉・肌・体の部品、硬い小物の板、髪飾りの目と脚の屈伸の読み込み、classify） は parts.js
 const { cheeks, classify, makeFrame, nose, pin, pinFrame, stepPinEyes } = await (await import('./parts.js?v=' + JS_V)).setupParts({
   CLUMPS, CLUMP_BEND, CLUMP_DEF, DEG, EDGE_BAND, EYE_L, EYE_R, FACE, FIT_Z, HAIR_SHELL, HAT_SWAY, HX, JS_V, LAYERS, NECK_COMPLETE,
   NONE, PHYS_BY_LAYER, PIV, R0, SHELL, SKIN, ST, SWAY, TAU, TILT_Y0, USER, bangsGroup, body, bodyT, brows, byName, clamp, clumpPart,
-  clumpPose, cur, diffW, eyeTune, eyes, hairPart, hairPose, headPose, lerp, makeGroup, model, one, physPart, pitchY, pose, q, sstep,
+  clumpPose, cur, diffW, eyeTune, eyes, get2DArmAlpha, hairPart, hairPose, headPose, lerp, makeGroup, model, one, physPart, pitchY, pose, q, sstep,
   surfMap, swayByLayer, tmp, get F() { return F; }, get mouse() { return mouse; },
 });
 // ---- 口 は mouth.js
@@ -415,6 +422,8 @@ function addPart(L) {
   const faceDiff = diffs.filter((p) => p.sel2 === NONE);
   let mouthDone = false, diffDone = false;
   const browParts = [];
+  let hand3dBackInserted = false;
+  const hand3dAnchor = HAS_HAND_RIG && model.handRig3d && model.handRig3d.backInsertAfter ? model.handRig3d.backInsertAfter : '原画左臂';
   const earOverParts = [];
   const hairOverLineParts = [];
   const earOverFace = !!(model.earHide && model.earHide.overFace);
@@ -465,6 +474,10 @@ function addPart(L) {
     } else {
       draws.push({ p });
     }
+    if (HAS_HAND_RIG && !hand3dBackInserted && L.name === hand3dAnchor) {
+      hand3dBackInserted = true;
+      draws.push({ hand3d: 'back' });
+    }
     if (earBetween && L.name === earBetweenAnchor) {
       for (const e of earOverParts) draws.push({ p: e.p, alpha: () => (e.sgn * pose.sinY <= 0 ? e.p.alpha() : 0) });
     }
@@ -484,6 +497,11 @@ function addPart(L) {
   if (lashOver > 0) for (const k of ['R', 'L']) if (eyes[k].ke) draws.push({ keyEye: k, over: lashOver });
   // 眉は髪の上にも重ねて描ける（怒り・蔑むで、眉の角度が、髪に隠れずに見えるように）
   for (const p of browParts) draws.push({ p, alpha: () => F.browShow * 0.92, tint: Array.isArray(model.browTint) ? model.browTint : null });
+  // 三渲二 3D 前景手臂与五指（从短袖袖口下沿连续延伸至肘、腕、五指，干净叠加在衣服与脸前）
+  if (HAS_HAND_RIG) {
+    if (!hand3dBackInserted) draws.push({ hand3d: 'all' });
+    else draws.push({ hand3d: 'front' });
+  }
 }
 const pFace = parts.find((p) => p.L.name === '輪郭ベース');
 const pWhiteR = parts.find((p) => p.L.name === '白目R'), pWhiteL = parts.find((p) => p.L.name === '白目L');
@@ -549,15 +567,11 @@ function setBlend(multiply) {
   else gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 }
 
-// 表示範囲（PSD 座標）。縦を基準にして、横は画面の縦横比ぶん広げる
-// model.json の view（cx・cy・zoom）があれば、それを初期値にする（頭頂より上に帽子があるキャラなど）。URL の指定が優先
-const MV = model.view || {};
-const VIEW = { cx: +(q.get('cx') || MV.cx || 1500), cy: +(q.get('cy') || MV.cy || 1010), half: 1060 / +(q.get('zoom') || MV.zoom || 1) };
 // ---- 配置（位置と大きさ）をマウスで変える は render.js
 const { F, render } = (await import('./render.js?v=' + JS_V)).setupRender({
   $, BODY_BOTTOM, BODY_FEET, BODY_Y, DEG, EYE_L, EYE_R, FACE, HIP_STATIC, MODEL_NAME, MOUTH, NONE, PARAMS, PIV, ST, TAU, TILT_K, U, USER, VIEW, body,
-  bodyT, brows, cheeks, clamp, cur, drawRaw, draws, ex, eyes, gl, isLayerActive, keyMouth, keyMouthStep, lerp, makeLayer, maskFbo, maskTex, model, mouth,
-  nose, pFace, pWhiteL, pWhiteR, parts, pin, pose, q, setBlend, setMask, stepSway, tmp, tune, uploadPos, view, watermark,
+  bodyT, brows, cheeks, clamp, cur, drawHands3D, drawRaw, draws, ex, eyes, gl, is2DArmHidden, isLayerActive, keyMouth, keyMouthStep, lerp, makeLayer, maskFbo, maskTex, model, mouth,
+  nose, pFace, pWhiteL, pWhiteR, parts, pin, pose, q, setBlend, setMask, stepHands, stepSway, tmp, tune, uploadPos, view, watermark,
 });
 // ---- 入力: マウス / デモ / Webカメラ / マイク / 自動まばたき は input.js
 const { GAZE_SPRING, KM_SHAPE, KM_SHAPE_INIT, KM_SHAPE_KEY, KM_SHAPE_KEYS, LS, P_OF, act, actStop, blink, gazeStep, lipNow, lipSet, mouse, previewMotion, restMouth, startCamera, startMic, stopMic, updateTargets } = await (await import('./input.js?v=' + JS_V)).setupInput({
@@ -566,8 +580,8 @@ const { GAZE_SPRING, KM_SHAPE, KM_SHAPE_INIT, KM_SHAPE_KEY, KM_SHAPE_KEYS, LS, P
 });
 // ---- UI は ui.js
 const { secManual, setExpr, setMode } = (await import('./ui.js?v=' + JS_V)).setupUI({
-  $, EX_KEYS, HAT_SWAY, IRIS_DIFF, KM_SHAPE, KM_SHAPE_INIT, KM_SHAPE_KEY, KM_SHAPE_KEYS, LAYERS, LS, MODEL_NAME, P_OF, SECURE_CFG,
-  ST, URLSET, USER, VIEW, WD_CFG, WD_STATE, act, actStop, blink, body, clamp, cur, diffW, ex, exFrom, eyeTune, getWdSync: () => wdSync, i18n, keyMouth, lipNow, lipSet,
+  $, EX_KEYS, HAS_HAND_RIG, HAT_SWAY, IRIS_DIFF, KM_SHAPE, KM_SHAPE_INIT, KM_SHAPE_KEY, KM_SHAPE_KEYS, LAYERS, LS, MODEL_NAME, P_OF, SECURE_CFG,
+  ST, URLSET, USER, VIEW, WD_CFG, WD_STATE, act, actStop, blink, body, clamp, cur, diffW, ex, exFrom, eyeTune, getWdSync: () => wdSync, handAPI, i18n, keyMouth, lipNow, lipSet,
   model, onWardrobeChange: (fn) => wdListeners.push(fn), parts, previewMotion, q, restMouth, setWardrobe, setWdSync: (v) => { wdSync = !!v; saveWardrobe(); }, startCamera, startMic, status, step, stopMic, target, tune, urlNum, get EXPR() { return EXPR; },
   get EYE_TUNE() { return EYE_TUNE; }, get PARAMS() { return PARAMS; }, get PHYS() { return PHYS; },
   get PHYS_BY_LAYER() { return PHYS_BY_LAYER; }, get PHYS_SLIDERS() { return PHYS_SLIDERS; }, get TUNE() { return TUNE; },
@@ -643,6 +657,7 @@ window.__ready = true;
 window.__state = () => ({ mode: ST.mode, expr: ST.exprName, yaw: cur.yaw, pitch: cur.pitch, user: Object.assign({}, USER), wardrobe: WD_CFG ? Object.assign({}, WD_STATE) : null });   // 確認の道具（uicheck.mjs）が読む
 window.__wardrobe = () => (WD_CFG ? Object.assign({}, WD_STATE) : null);
 window.__setWardrobe = (slotId, itemId, opts) => setWardrobe(slotId, itemId, opts);
+window.__hand = handAPI;
 // 揺れ物の今の状態（確認の道具 livecap.mjs --probe が読む。何回揺れて、何秒で止まるかを、数字で見るため）。J は、固い板（frame）の一次の変換
 window.__phys = () => PHYS.map((s) => ({ id: s.id, phi: s.phi, phi2: s.phi2, by: s.by, J: s.frameObj ? Array.from(s.frameObj.J) : null }));
 

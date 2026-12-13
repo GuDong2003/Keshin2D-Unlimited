@@ -93,6 +93,18 @@
   #exprs.open .more { display: flex; }
   #exprs .more button { padding: 4px 9px; font-size: 12px; }
 
+  /* 动作手势区（仅当模型提供 model.handRig 时显示） */
+  #actions-wrap[hidden] { display: none; }
+  .act-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; margin-top: 7px; }
+  .act-grid button { padding: 6px 8px; font-size: 12px; border-radius: 8px; display: flex; align-items: center; justify-content: center; gap: 5px; }
+  .act-reset { margin-top: 7px; border-style: dashed; color: var(--dim); background: rgba(255, 255, 255, .025); }
+  .act-reset:hover { color: var(--text); background: var(--btn); }
+  .act-subrow { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 7px; }
+  .act-subrow .seg { flex: 1; }
+  .act-subrow .seg button { padding: 4px 4px; font-size: 11.5px; }
+  .act-lbl { font-size: 11.5px; color: var(--dim); flex-shrink: 0; }
+  body.no-camera #act-cam-btn { display: none !important; }
+
   /* 换装与鞋袜区（仅当模型提供 model.wardrobe 时显示） */
   #wardrobe-wrap[hidden] { display: none; }
   .wd-summary { font-size: 11.5px; color: #cfd6ea; line-height: 1.5; background: rgba(108, 141, 255, .10); border: 1px solid rgba(108, 141, 255, .24);
@@ -181,6 +193,7 @@
 
   <div class="tabbar" id="uitabs" role="tablist">
     <button type="button" role="tab" data-tab="play" class="on" data-i18n="tab.play">互动</button>
+    <button type="button" role="tab" data-tab="actions" id="tab-actions" hidden data-i18n="tab.actions">动作</button>
     <button type="button" role="tab" data-tab="wardrobe" id="tab-wardrobe" hidden data-i18n="tab.wardrobe">穿搭</button>
     <button type="button" role="tab" data-tab="settings" data-i18n="tab.settings">设置</button>
   </div>
@@ -221,7 +234,12 @@
     </div>
   </div>
 
-  <!-- 分页 2：穿搭（仅当模型提供 model.wardrobe 时显示） -->
+  <!-- 分页 2：动作（仅当模型提供 model.handRig 时显示） -->
+  <div class="tabpane" data-pane="actions" id="actions-wrap" hidden>
+    <div id="actions"></div>
+  </div>
+
+  <!-- 分页 3：穿搭（仅当模型提供 model.wardrobe 时显示） -->
   <div class="tabpane" data-pane="wardrobe" id="wardrobe-wrap" hidden>
     <div id="wardrobe"></div>
   </div>

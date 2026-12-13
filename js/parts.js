@@ -1,7 +1,7 @@
 // レイヤーごとの動かし方（目・眉・肌・体の部品、硬い小物の板、髪飾りの目と脚の屈伸の読み込み、classify）。avatar.js から分けた（Unlimited のリファクタリングの段階 1。中身は変えていない）。
 // env: avatar.js の値と関数（CLUMPS・CLUMP_DEF・DEG・EDGE_BAND・EYE_L・EYE_R・FACE・FIT_Z・HAIR_SHELL・HAT_SWAY・HX・JS_V・LAYERS・NECK_COMPLETE・NONE・PHYS_BY_LAYER・PIV・R0・SHELL・SKIN・ST・SWAY・TAU・TILT_Y0・USER・bangsGroup・body・bodyT・brows・byName・clamp・clumpPart・clumpPose・cur・diffW・eyeTune・eyes・hairPart・hairPose・headPose・lerp・makeGroup・model・one・physPart・pitchY・pose・q・sstep・surfMap・swayByLayer・tmp）、そのときの値（getter）: F・mouse
 export async function setupParts(env) {
-  const { CLUMPS, CLUMP_BEND, CLUMP_DEF, DEG, EDGE_BAND, EYE_L, EYE_R, FACE, FIT_Z, HAIR_SHELL, HAT_SWAY, HX, JS_V, LAYERS, NECK_COMPLETE, NONE, PHYS_BY_LAYER, PIV, R0, SHELL, SKIN, ST, SWAY, TAU, TILT_Y0, USER, bangsGroup, body, bodyT, brows, byName, clamp, clumpPart, clumpPose, cur, diffW, eyeTune, eyes, hairPart, hairPose, headPose, lerp, makeGroup, model, one, physPart, pitchY, pose, q, sstep, surfMap, swayByLayer, tmp } = env;
+  const { CLUMPS, CLUMP_BEND, CLUMP_DEF, DEG, EDGE_BAND, EYE_L, EYE_R, FACE, FIT_Z, HAIR_SHELL, HAT_SWAY, HX, JS_V, LAYERS, NECK_COMPLETE, NONE, PHYS_BY_LAYER, PIV, R0, SHELL, SKIN, ST, SWAY, TAU, TILT_Y0, USER, bangsGroup, body, bodyT, brows, byName, clamp, clumpPart, clumpPose, cur, diffW, eyeTune, eyes, get2DArmAlpha = () => 1, hairPart, hairPose, headPose, lerp, makeGroup, model, one, physPart, pitchY, pose, q, sstep, surfMap, swayByLayer, tmp } = env;
   function eyePart(L, key) {
     const e = eyes[key], sel = key === 'R' ? EYE_R : EYE_L, n = L.name;
     const isIris = /瞳ベース|瞳孔|^ハイライト|ハート|しいたけ|ぐるぐる|闇/.test(n);
@@ -93,8 +93,15 @@ export async function setupParts(env) {
   const pin = makeGroup(1840, 535, SHELL.bangs, 0.5);
   const tmp2 = [0, 0];
   function bodyPart(L) {
-    // 体のパーツは、体の動きのまま（揺らす物は extras.physics に書く。前は、kurage02 の胸の「リボン1・リボン2」を名前で見つけて揺らしていた）
-    return { cell: 60, deform: bodyT };
+    // 体のパーツは、体の動きのまま（3D 手臂启用时，原画 2D 垂手通过 get2DArmAlpha 在抬手瞬间平滑淡出）
+    const p = { cell: 60, deform: bodyT };
+    if (get2DArmAlpha) {
+      const n = L.name;
+      if (model.handRig3d && model.handRig3d.sides && Object.values(model.handRig3d.sides).some((s) => s.rest2DLayer === n)) {
+        p.alpha = () => get2DArmAlpha(n);
+      }
+    }
+    return p;
   }
 
   // 耳（ピアスの板も、付け根で同じ動きを使う）

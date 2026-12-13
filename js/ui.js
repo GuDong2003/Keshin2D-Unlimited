@@ -1,7 +1,7 @@
 // 操作パネル（設定の表示と保存・表情のボタン・OBS 用の URL）。avatar.js から分けた（Unlimited のリファクタリングの段階 1。中身は変えていない）。
 // env: avatar.js の値と関数（$・EX_KEYS・HAT_SWAY・IRIS_DIFF・KM_SHAPE・KM_SHAPE_INIT・KM_SHAPE_KEY・KM_SHAPE_KEYS・LAYERS・LS・MODEL_NAME・P_OF・ST・URLSET・USER・VIEW・act・actStop・blink・body・clamp・cur・diffW・ex・exFrom・eyeTune・keyMouth・lipNow・lipSet・model・parts・previewMotion・q・restMouth・startCamera・startMic・status・step・stopMic・target・tune・urlNum）、そのときの値（getter）: EXPR・EYE_TUNE・PARAMS・PHYS・PHYS_BY_LAYER・PHYS_SLIDERS・TUNE・USER_ITEMS
 export function setupUI(env) {
-  const { $, EX_KEYS, HAT_SWAY, IRIS_DIFF, KM_SHAPE, KM_SHAPE_INIT, KM_SHAPE_KEY, KM_SHAPE_KEYS, LAYERS, LS, MODEL_NAME, P_OF, SECURE_CFG, ST, URLSET, USER, VIEW, WD_CFG, WD_STATE, act, actStop, blink, body, clamp, cur, diffW, ex, exFrom, eyeTune, getWdSync, i18n, keyMouth, lipNow, lipSet, model, onWardrobeChange, parts, previewMotion, q, restMouth, setWardrobe, setWdSync, startCamera, startMic, status, step, stopMic, target, tune, urlNum } = env;
+  const { $, EX_KEYS, HAS_HAND_RIG, HAT_SWAY, IRIS_DIFF, KM_SHAPE, KM_SHAPE_INIT, KM_SHAPE_KEY, KM_SHAPE_KEYS, LAYERS, LS, MODEL_NAME, P_OF, SECURE_CFG, ST, URLSET, USER, VIEW, WD_CFG, WD_STATE, act, actStop, blink, body, clamp, cur, diffW, ex, exFrom, eyeTune, getWdSync, handAPI, i18n, keyMouth, lipNow, lipSet, model, onWardrobeChange, parts, previewMotion, q, restMouth, setWardrobe, setWdSync, startCamera, startMic, status, step, stopMic, target, tune, urlNum } = env;
   const { t, exprLabel, vowelLabel, getLang, setLang, onLangChange, DIRS_LABELS } = i18n;
   const isShowcase = !!(SECURE_CFG && SECURE_CFG.showcase);
   if (isShowcase) document.body.classList.add('showcase');
@@ -414,14 +414,17 @@ export function setupUI(env) {
     tg.addEventListener('click', () => { open = !open; try { localStorage.setItem(OPEN_KEY, open ? '1' : '0'); } catch (e) { /* 同上 */ } show(); });
     if (!rest.length) tg.style.display = 'none';
   }
-  // ---- 顶部功能分栏 Tabs（互动 / 穿搭 / 设置）
+  // ---- 顶部功能分栏 Tabs（互动 / 动作 / 穿搭 / 设置）
   {
     const TAB_KEY = 'keshin2d.ui.tab.v1';
     const tabBtns = Array.from(document.querySelectorAll('#uitabs button[data-tab]'));
     const tabPanes = Array.from(document.querySelectorAll('.tabpane[data-pane]'));
+    const actTabBtn = $('#tab-actions');
+    if (actTabBtn) actTabBtn.hidden = !HAS_HAND_RIG;
     const wdTabBtn = $('#tab-wardrobe');
     if (wdTabBtn) wdTabBtn.hidden = !WD_CFG;
     const validTab = (id) => {
+      if (id === 'actions' && !HAS_HAND_RIG) return 'play';
       if (id === 'wardrobe' && !WD_CFG) return 'play';
       return tabPanes.some((p) => p.dataset.pane === id) ? id : 'play';
     };
@@ -444,6 +447,158 @@ export function setupUI(env) {
     setTab(initTab, false);
     window.__setTab = (id) => setTab(id, false);
   }
+  // ---- 独立动作 Tab（仅当模型提供 model.handRig 时显示）
+  if (HAS_HAND_RIG && handAPI && $('#actions-wrap') && $('#actions')) {
+    const wrap = $('#actions-wrap'), root = $('#actions');
+    wrap.hidden = false;
+
+    // 卡片 1：实时捕捉状态 + 一键开启手部捕捉
+    const stCard = document.createElement('div'); stCard.className = 'card';
+    const stHd = document.createElement('div'); stHd.className = 'card-hd';
+    const stTtl = document.createElement('span'); stTtl.className = 'card-title'; stTtl.dataset.i18n = 'actions.stateCard';
+    const stBadge = document.createElement('span'); stBadge.className = 'card-badge';
+    stHd.appendChild(stTtl); stHd.appendChild(stBadge);
+    stCard.appendChild(stHd);
+
+    const stSum = document.createElement('div'); stSum.className = 'wd-summary';
+    stCard.appendChild(stSum);
+
+    const camBtn = document.createElement('button');
+    camBtn.id = 'act-cam-btn'; camBtn.className = 'wide'; camBtn.dataset.i18n = 'actions.camBtn';
+    camBtn.addEventListener('click', () => {
+      if (ST.mode !== 'camera') setMode('camera');
+      ST.setTrack('hand', true);
+      const cb = document.querySelector('#trks input[data-trk="hand"]');
+      if (cb) cb.checked = true;
+    });
+    stCard.appendChild(camBtn);
+
+    const camTip = document.createElement('div'); camTip.className = 'hint'; camTip.dataset.i18n = 'actions.camTip';
+    stCard.appendChild(camTip);
+    root.appendChild(stCard);
+
+    // 卡片 2：快捷手势（由同一套真实双面五指驱动）
+    const prCard = document.createElement('div'); prCard.className = 'card';
+    const prHd = document.createElement('div'); prHd.className = 'card-hd';
+    const prTtl = document.createElement('span'); prTtl.className = 'card-title'; prTtl.dataset.i18n = 'actions.presets';
+    prHd.appendChild(prTtl);
+    prCard.appendChild(prHd);
+
+    // 左/右/双手切换
+    const sideRow = document.createElement('div'); sideRow.className = 'act-subrow';
+    const sideLbl = document.createElement('span'); sideLbl.className = 'act-lbl'; sideLbl.dataset.i18n = 'actions.side';
+    const sideSeg = document.createElement('div'); sideSeg.className = 'seg';
+    const sideBtns = [];
+    for (const [val, ik] of [['R', 'actions.sideR'], ['L', 'actions.sideL'], ['both', 'actions.sideBoth']]) {
+      const b = document.createElement('button');
+      b.dataset.hside = val; b.dataset.i18n = ik;
+      b.addEventListener('click', () => handAPI.setPresetSide(val));
+      sideSeg.appendChild(b); sideBtns.push({ b, val });
+    }
+    sideRow.appendChild(sideLbl); sideRow.appendChild(sideSeg);
+    prCard.appendChild(sideRow);
+
+    // 掌心 / 侧掌 / 掌背切换（真 3D 连续翻转）
+    const faceRow = document.createElement('div'); faceRow.className = 'act-subrow';
+    const faceLbl = document.createElement('span'); faceLbl.className = 'act-lbl'; faceLbl.dataset.i18n = 'actions.face';
+    const faceSeg = document.createElement('div'); faceSeg.className = 'seg';
+    const faceBtns = [];
+    for (const [val, ik] of [[null, 'actions.faceAuto'], ['palm', 'actions.facePalm'], ['side', 'actions.faceSide'], ['back', 'actions.faceBack']]) {
+      const b = document.createElement('button');
+      b.dataset.hface = val || 'auto'; b.dataset.i18n = ik;
+      b.addEventListener('click', () => handAPI.setFaceOverride(val));
+      faceSeg.appendChild(b); faceBtns.push({ b, val });
+    }
+    faceRow.appendChild(faceLbl); faceRow.appendChild(faceSeg);
+    prCard.appendChild(faceRow);
+
+    // 3D 连续翻掌角度滑块（-180°..+180° 自由 360° 查看任意手势！）
+    let yawInp = null, yawVal = null;
+    if (handAPI.setYawOffset) {
+      const yl = document.createElement('label'); yl.className = 'sl'; yl.style.marginTop = '7px';
+      const ysp = document.createElement('span'); ysp.dataset.i18n = 'actions.yaw';
+      yawInp = document.createElement('input'); yawInp.type = 'range'; yawInp.min = '-180'; yawInp.max = '180'; yawInp.step = '2'; yawInp.value = '0';
+      yawVal = document.createElement('span'); yawVal.textContent = '0°';
+      yawInp.addEventListener('input', () => { handAPI.setYawOffset(+yawInp.value); });
+      yl.appendChild(ysp); yl.appendChild(yawInp); yl.appendChild(yawVal);
+      prCard.appendChild(yl);
+    }
+
+    // 快捷姿势按钮网格
+    const grid = document.createElement('div'); grid.className = 'act-grid';
+    const prBtns = [];
+    for (const pr of handAPI.PRESETS) {
+      const b = document.createElement('button');
+      b.dataset.hpreset = pr.id;
+      const ic = document.createElement('span'); ic.textContent = pr.icon;
+      const tx = document.createElement('span');
+      b.appendChild(ic); b.appendChild(tx);
+      b.addEventListener('click', () => {
+        const curSt = handAPI.getStatus();
+        handAPI.setPreset(curSt.preset === pr.id ? null : pr.id);
+      });
+      grid.appendChild(b);
+      prBtns.push({ b, tx, pr });
+    }
+    prCard.appendChild(grid);
+
+    // 复原按钮
+    const rst = document.createElement('button');
+    rst.className = 'wide act-reset'; rst.dataset.i18n = 'actions.reset';
+    rst.addEventListener('click', () => handAPI.setPreset(null));
+    prCard.appendChild(rst);
+
+    // 保持姿势勾选
+    const holdRow = document.createElement('div'); holdRow.className = 'row'; holdRow.style.marginTop = '8px';
+    const holdLbl = document.createElement('label'); holdLbl.className = 'chk'; holdLbl.style.fontSize = '12px'; holdLbl.style.color = 'var(--dim)';
+    const holdChk = document.createElement('input'); holdChk.type = 'checkbox'; holdChk.checked = true;
+    holdChk.addEventListener('change', () => handAPI.setHold(holdChk.checked));
+    const holdSp = document.createElement('span'); holdSp.dataset.i18n = 'actions.hold';
+    holdLbl.appendChild(holdChk); holdLbl.appendChild(holdSp); holdRow.appendChild(holdLbl);
+    prCard.appendChild(holdRow);
+
+    root.appendChild(prCard);
+
+    const syncHandUi = () => {
+      const s = handAPI.getStatus();
+      const ja = getLang() === 'ja';
+      for (const it of sideBtns) it.b.classList.toggle('on', s.presetSide === it.val);
+      for (const it of faceBtns) it.b.classList.toggle('on', s.faceOverride === it.val);
+      for (const it of prBtns) it.b.classList.toggle('on', s.preset === it.pr.id);
+      holdChk.checked = !!s.hold;
+      if (yawInp && yawVal) {
+        const yv = Math.round(s.yawOffset || 0);
+        if (+yawInp.value !== yv) yawInp.value = String(yv);
+        yawVal.textContent = yv + '°';
+      }
+
+      if (s.mode === 'camera') stSum.textContent = t('actions.stCam');
+      else if (s.mode === 'hold_lost') stSum.textContent = t('actions.stHoldLost');
+      else if (s.mode === 'preset' && s.preset) {
+        const pr = handAPI.PRESETS.find((x) => x.id === s.preset);
+        const pname = pr ? (ja ? pr.labelJa : pr.label) : s.preset;
+        stSum.textContent = t('actions.stPreset', { name: pname });
+      } else stSum.textContent = t('actions.stIdle');
+
+      if (s.activeSides.length) {
+        stBadge.textContent = s.activeSides.map((x) => {
+          const fk = x.face === 'back' ? 'actions.backTag' : (x.face === 'side' ? 'actions.sideTag' : 'actions.palmTag');
+          return (x.side === 'R' ? 'R:' : 'L:') + t(fk);
+        }).join(' · ');
+      } else {
+        stBadge.textContent = ja ? '待機' : '待机';
+      }
+    };
+    const syncHandLang = () => {
+      const ja = getLang() === 'ja';
+      for (const it of prBtns) it.tx.textContent = ja ? it.pr.labelJa : it.pr.label;
+      syncHandUi();
+    };
+    handAPI.onChange(syncHandUi);
+    onLang(syncHandLang);
+    syncHandUi();
+  }
+
   // ---- 换装与鞋袜（仅当 model.wardrobe 存在时渲染，卡片式清晰分区）
   if (WD_CFG && $('#wardrobe-wrap') && $('#wardrobe')) {
     const wrap = $('#wardrobe-wrap'), root = $('#wardrobe');

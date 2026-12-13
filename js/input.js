@@ -87,7 +87,7 @@ export async function setupInput(env) {
   // 体と手のモデルは、入れたときに初めて読み込む（入れていなければ、重さは前と同じ）。顔を外すと、カメラでは顔を読まず、正面でまばたきだけする
   try { localStorage.removeItem('keshin2d.ui.camTrack.v1'); } catch (e) { /* 前の版が覚えていた選び方を消す。消せなくても使わない */ }
   ST.track = { face: true, body: false, hand: false };
-  ST.pose = null; ST.hands = null;
+  ST.pose = null; ST.hands = null; ST.handednesses = null; ST.handWorld = null;
   const trk = { mp: null, files: null, body: null, hand: null, loading: { body: false, hand: false }, ms: 0 };
   async function loadTracker(kind) {
     if (!trk.mp || trk[kind] || trk.loading[kind]) return;
@@ -113,7 +113,7 @@ export async function setupInput(env) {
     ST.track[kind] = !!on;
     if (kind === 'face' && !on) faceRest();
     if (kind === 'body' && !on) ST.pose = null;
-    if (kind === 'hand' && !on) ST.hands = null;
+    if (kind === 'hand' && !on) { ST.hands = null; ST.handednesses = null; ST.handWorld = null; }
     if (on && kind !== 'face') loadTracker(kind);
   };
   ST.resetTrack = () => { ST.setTrack('face', true); ST.setTrack('body', false); ST.setTrack('hand', false); };
@@ -208,7 +208,12 @@ export async function setupInput(env) {
     const t0 = performance.now();
     const res = ST.track.face ? ST.landmarker.detectForVideo(cam, time) : null;
     if (ST.track.body && trk.body) { const r = trk.body.detectForVideo(cam, time); ST.pose = (r.landmarks && r.landmarks[0]) || null; }
-    if (ST.track.hand && trk.hand) { const r = trk.hand.detectForVideo(cam, time); ST.hands = r.landmarks && r.landmarks.length ? r.landmarks : null; }
+    if (ST.track.hand && trk.hand) {
+      const r = trk.hand.detectForVideo(cam, time);
+      ST.hands = r.landmarks && r.landmarks.length ? r.landmarks : null;
+      ST.handednesses = r.handednesses && r.handednesses.length ? r.handednesses : null;
+      ST.handWorld = r.worldLandmarks && r.worldLandmarks.length ? r.worldLandmarks : null;
+    }
     const ms = performance.now() - t0;
     trk.ms = trk.ms ? lerp(trk.ms, ms, 0.1) : ms;
     drawPreview(res && res.faceLandmarks && res.faceLandmarks[0], time);
