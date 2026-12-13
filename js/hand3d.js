@@ -657,6 +657,7 @@ export async function setupHand3D(env) {
       face: 'palm',
       hasCam: false,
       lastSeenMs: -1e9,
+      lastCamXY: null,
       // GPU 蒙皮矩阵缓冲（19 * 16 floats）+ 3D 短袖肩锚点矩阵
       boneMats: new Float32Array(NBONES * 16),
       anchorMat: new Float32Array(16),
@@ -771,14 +772,22 @@ export async function setupHand3D(env) {
     pinky:  [17, 18, 19, 20],
   };
 
-  function parseMediaPipe3D() {
+  let lastMirrorState = !!ST.mirror;
+
+  function parseMediaPipe3D(timeMs) {
     const lms2d = ST.handsSim || (ST.mode === 'camera' && ST.track && ST.track.hand ? ST.hands : null);
     const lms3d = ST.handWorldSim || (ST.mode === 'camera' && ST.track && ST.track.hand ? ST.handWorld : null);
     const hds = ST.handednessesSim || (ST.mode === 'camera' && ST.track && ST.track.hand ? ST.handednesses : null);
     const out = { R: null, L: null };
+    const mirror = !!ST.mirror;
+    if (mirror !== lastMirrorState) {
+      lastMirrorState = mirror;
+      for (const s of SIDES) { if (S[s]) { S[s].lastSeenMs = -1e9; S[s].lastCamXY = null; } }
+    }
     if (!lms2d || !lms2d.length) return out;
 
-    const mirror = !!ST.mirror;
+    const rawFaceX = typeof ST.faceCenterX === 'number' ? ST.faceCenterX : 0.5;
+    const fcx = mirror ? (1 - rawFaceX) : rawFaceX;
     const entries = [];
     for (let i = 0; i < lms2d.length; i++) {
       const lm2 = lms2d[i];
@@ -786,25 +795,47 @@ export async function setupHand3D(env) {
       const lmW = (lms3d && lms3d[i] && lms3d[i].length >= 21) ? lms3d[i] : lm2;
       const sx = mirror ? (1 - lm2[0].x) : lm2[0].x;
       const sy = lm2[0].y;
-      let cat = null;
-      if (hds && hds[i] && hds[i][0]) cat = hds[i][0].categoryName || hds[i][0].displayName || null;
+      let cat = null, score = 0;
+      if (hds && hds[i] && hds[i][0]) {
+        cat = hds[i][0].categoryName || hds[i][0].displayName || null;
+        score = typeof hds[i][0].score === 'number' ? hds[i][0].score : 0.92;
+      }
+      // MediaPipe HandLandmarker 0.10.14 在未翻转原始摄像头帧上输出的 Left/Right 为真人自己的左手/右手（与 FaceLandmarker 一致！）
+      // 镜像模式(默认，像照镜子)：你的左手 Left -> 画面左(模型右手 R)；你的右手 Right -> 画面右(模型左手 L)
+      // 非镜像模式(按角色自身)：你的左手 Left -> 模型左手 L；你的右手 Right -> 模型右手 R
       let side = null;
-      if (cat === 'Left') side = mirror ? 'L' : 'R';
-      else if (cat === 'Right') side = mirror ? 'R' : 'L';
-      entries.push({ lm2, lmW, sx, sy, side });
+      if (cat === 'Left') side = mirror ? 'R' : 'L';
+      else if (cat === 'Right') side = mirror ? 'L' : 'R';
+      entries.push({ lm2, lmW, sx, sy, side, score });
     }
+    const nowMs = typeof timeMs === 'number' ? timeMs : (ST.frameT || performance.now());
     if (entries.length === 1) {
       const e = entries[0];
-      const s = e.side || (e.sx < 0.5 ? 'R' : 'L');
+      const posSide = e.sx < fcx ? 'R' : 'L';
+      const rRecent = !!(S.R && (nowMs - S.R.lastSeenMs) < 360 && S.R.lastCamXY);
+      const lRecent = !!(S.L && (nowMs - S.L.lastSeenMs) < 360 && S.L.lastCamXY);
+      const dR = rRecent ? Math.hypot(e.sx - S.R.lastCamXY[0], e.sy - S.R.lastCamXY[1]) : 99;
+      const dL = lRecent ? Math.hypot(e.sx - S.L.lastCamXY[0], e.sy - S.L.lastCamXY[1]) : 99;
+      let s = e.side || posSide;
+      // 连续帧近邻防抖：原地 360° 翻掌/握拳/露手背或双手收起一只时锁定当前追踪臂，杜绝 MediaPipe 单帧误判跳到对侧！
+      if (rRecent && dR < 0.24 && (!lRecent || (dR < 0.18 && dL > 0.26))) {
+        s = 'R';
+      } else if (lRecent && dL < 0.24 && (!rRecent || (dL < 0.18 && dR > 0.26))) {
+        s = 'L';
+      } else if (!e.side || (e.score < 0.88 && Math.abs(e.sx - fcx) > 0.08)) {
+        s = posSide;
+      }
       if (S[s]) out[s] = e;
     } else if (entries.length >= 2) {
-      if (entries[0].side && entries[1].side && entries[0].side !== entries[1].side) {
-        if (S[entries[0].side]) out[entries[0].side] = entries[0];
-        if (S[entries[1].side]) out[entries[1].side] = entries[1];
+      entries.sort((a, b) => a.sx - b.sx);
+      const leftE = entries[0], rightE = entries[entries.length - 1];
+      const bothCrossHigh = leftE.side === 'L' && rightE.side === 'R' && leftE.score > 0.94 && rightE.score > 0.94;
+      if (bothCrossHigh) {
+        if (S.L) out.L = leftE;
+        if (S.R) out.R = rightE;
       } else {
-        entries.sort((a, b) => a.sx - b.sx);
-        if (S.R) out.R = entries[0];
-        if (S.L) out.L = entries[entries.length - 1];
+        if (S.R) out.R = leftE;
+        if (S.L) out.L = rightE;
       }
     }
 
@@ -869,7 +900,7 @@ export async function setupHand3D(env) {
       // 距离胸前越近 / 越靠镜头，Z 越靠前（+280..+480），自然形成 3D 前伸弧度
       const rawZ = clamp(340 - (e.lm2[0].z || 0) * 650, 160, 560);
 
-      out[side] = { wx: rawX, wy: rawY, wz: rawZ, basis: [X, Y, Z], f };
+      out[side] = { wx: rawX, wy: rawY, wz: rawZ, sx: e.sx, sy: e.sy, basis: [X, Y, Z], f };
     }
     return out;
   }
@@ -1085,7 +1116,7 @@ export async function setupHand3D(env) {
   // ---- 主步进（每帧更新追踪 / 预设 / 3D IK / 18 骨骼蒙皮） ----
   let lastStatusSig = '';
   function stepHands(dt, timeMs) {
-    const camData = parseMediaPipe3D();
+    const camData = parseMediaPipe3D(timeMs);
     const anyCam = !!(camData.R || camData.L);
     const camTrackOn = !!(ST.handsSim || (ST.mode === 'camera' && ST.track && ST.track.hand));
 
@@ -1100,6 +1131,7 @@ export async function setupHand3D(env) {
       if (cd) {
         st.hasCam = true;
         st.lastSeenMs = timeMs;
+        st.lastCamXY = [cd.sx, cd.sy];
         st.targetActive = 1.0;
         st.twx = cd.wx; st.twy = cd.wy; st.twz = cd.wz;
         st.tBasis = cd.basis;
@@ -1129,6 +1161,7 @@ export async function setupHand3D(env) {
         }
       } else {
         st.hasCam = false;
+        st.lastCamXY = null;
         st.targetActive = 0.0;
         st.twx = st.wr[0]; st.twy = st.wr[1]; st.twz = 40;
         st.tBasis = eulerToBasis3D(0, 0, 0, side);
@@ -1352,6 +1385,7 @@ export async function setupHand3D(env) {
       ST.handsSim = hands2d || null;
       ST.handednessesSim = handednesses || null;
       ST.handWorldSim = handsWorld || null;
+      if (!hands2d) { for (const s of SIDES) { S[s].lastSeenMs = -1e9; S[s].lastCamXY = null; } }
     },
     snapNow: (tMs = 0) => stepHands(0, tMs),
   };

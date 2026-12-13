@@ -166,7 +166,7 @@ export async function setupInput(env) {
   const COL = { face: ['rgba(70, 130, 220, .75)', '#3f7fd9'], body: ['rgba(40, 170, 90, .8)', '#22a35a'], hand: ['rgba(220, 70, 70, .8)', '#d94040'] };
   const pv = { con: [], pts: [], bodyCon: [], handCon: [], cv: null, g: null, fps: 0, n: 0, t0: 0 };
   function drawMarks(lm, con, pts, col, r, vis) {
-    const g = pv.g, W = pv.cv.width, H = pv.cv.height, X = (p) => (1 - p.x) * W, Y = (p) => p.y * H;
+    const g = pv.g, W = pv.cv.width, H = pv.cv.height, X = (p) => (ST.mirror ? (1 - p.x) : p.x) * W, Y = (p) => p.y * H;
     // 体の点は、写っていそうな物だけ（vis）。顔と手の点にも visibility は付くが、いつも 0（MediaPipe 0.10.14。値が入るのは体だけ）なので、見ない
     // （前は全部の点で見ていて、顔と手が 1 つも描かれなかった。使う人の報告）
     const ok = (p) => p && (!vis || p.visibility > 0.5);
@@ -216,7 +216,9 @@ export async function setupInput(env) {
     }
     const ms = performance.now() - t0;
     trk.ms = trk.ms ? lerp(trk.ms, ms, 0.1) : ms;
-    drawPreview(res && res.faceLandmarks && res.faceLandmarks[0], time);
+    const faceLm = res && res.faceLandmarks && res.faceLandmarks[0];
+    if (faceLm && faceLm[1]) ST.faceCenterX = faceLm[1].x;
+    drawPreview(faceLm, time);
     if (!res || !res.faceBlendshapes || !res.faceBlendshapes.length) return;
     const b = {};
     for (const c of res.faceBlendshapes[0].categories) b[c.categoryName] = c.score;
