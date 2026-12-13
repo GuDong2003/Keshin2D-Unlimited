@@ -217,7 +217,17 @@ export async function setupInput(env) {
     const ms = performance.now() - t0;
     trk.ms = trk.ms ? lerp(trk.ms, ms, 0.1) : ms;
     const faceLm = res && res.faceLandmarks && res.faceLandmarks[0];
-    if (faceLm && faceLm[1]) ST.faceCenterX = faceLm[1].x;
+    const camAsp = (cam.videoWidth > 0 && cam.videoHeight > 0) ? (cam.videoWidth / cam.videoHeight) : (4 / 3);
+    ST.camAspect = camAsp;
+    if (faceLm && faceLm[1]) {
+      ST.faceCenterX = faceLm[1].x;
+      if (faceLm[10] && faceLm[152] && faceLm[234] && faceLm[454]) {
+        const fh = Math.hypot((faceLm[152].x - faceLm[10].x) * camAsp, faceLm[152].y - faceLm[10].y);
+        const fw = Math.hypot((faceLm[454].x - faceLm[234].x) * camAsp, faceLm[454].y - faceLm[234].y);
+        const fs = 0.55 * fh + 0.45 * fw;
+        if (fs > 0.04 && fs < 1.2) ST.faceScale = typeof ST.faceScale === 'number' ? lerp(ST.faceScale, fs, 0.08) : fs;
+      }
+    }
     drawPreview(faceLm, time);
     if (!res || !res.faceBlendshapes || !res.faceBlendshapes.length) return;
     const b = {};
